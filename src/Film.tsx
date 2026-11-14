@@ -3,6 +3,7 @@ import { AbsoluteFill, Audio, staticFile, useVideoConfig } from 'remotion';
 import { ThreeCanvas } from '@remotion/three';
 import * as THREE from 'three';
 import { Scene } from './Scene';
+import { Captions } from './Captions';
 
 export const Film: React.FC = () => {
   const { width, height } = useVideoConfig();
@@ -18,6 +19,7 @@ export const Film: React.FC = () => {
       >
         <Scene />
       </ThreeCanvas>
+      <Captions />
       <Audio src={staticFile('cactus_audio.wav')} />
     </AbsoluteFill>
   );

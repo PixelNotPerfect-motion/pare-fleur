@@ -46,6 +46,9 @@ const MAIN: [number, number][] = [
   [0, 0.72],
   [-Math.PI / 2, 0.74],
   [Math.PI / 2, 0.74],
+  [-Math.PI / 4, 0.6],
+  [Math.PI / 4, 0.6],
+  [-Math.PI / 2, 1.26],
   [Math.PI / 2, 1.27],
 ];
 const MAIN_LEN = 0.13;
@@ -54,11 +57,12 @@ const mainSpines = MAIN.map(([th, y]) => {
   const n = surfNormal(th, y);
   return { base, n, tip: base.clone().addScaledVector(n, MAIN_LEN) };
 });
-// fleur : 6 pétales, slot -> angle
+// fleur : 9 pétales (« il m'aime, un peu, beaucoup… »), slot -> angle
 const FLOWER_C = V(0, Y1 - 0.005, 0);
-const SLOT_ANG = [0, 1, 2, 3, 4, 5].map((i) => ((30 + 60 * i) * Math.PI) / 180);
-// ordre de cueillette : slot de la fleur, bras utilisé
-const EVENTS = T.petals.map((p, i) => ({ ...p, slot: [1, 2, 0, 3, 5, 4][i], arm: [1, -1, 1, -1, 1, 1][i] }));
+const SLOT_ANG = Array.from({ length: 9 }, (_, i) => ((10 + 40 * i) * Math.PI) / 180);
+// ordre de cueillette : slot de la fleur, épine cible, bras utilisé
+const EVENTS = T.petals;
+const P4 = T.p4;
 const SHOULDER_Y = 1.08;
 const shoulder = (side: number) => surf((side * Math.PI) / 2, SHOULDER_Y).multiplyScalar(0.93).setY(SHOULDER_Y);
 const ARM_LEN = 0.4;
@@ -99,20 +103,32 @@ function cactusState(f: number) {
   // orientation (vers le ballon), penchés, tremblements
   let rotY = lerp(0.35, 0.08, seg(f, T.p1.recoilStart, T.p1.recoilLand + 6));
   if (f >= 144) rotY = 0;
-  if (f >= 288) rotY = lerp(0.15, 0.62, seg(f, 345, 420)) + 0.12 * Math.sin(seg(f, 300, 345) * Math.PI);
-  if (f >= 432) rotY = lerp(0.62, 0.8, seg(f, 456, 472));
+  if (f >= 384) rotY = lerp(0.15, 0.62, seg(f, 450, 525)) + 0.12 * Math.sin(seg(f, 396, 430) * Math.PI);
+  if (f >= 552) rotY = lerp(0.62, 0.8, seg(f, 576, 592)) - 0.6 * seg(f, P4.lookCam, P4.lookCam + 12);
   let rotZ = 0;
   if (f >= T.p1.freeze && f < T.p1.trembleEnd + 4) rotZ += 0.022 * Math.sin(f * 2.7) * (1 - seg(f, T.p1.trembleEnd - 4, T.p1.trembleEnd + 4));
   if (f < 144) rotZ += -0.05 * seg(f, 20, 45) * (1 - seg(f, T.p1.freeze, T.p1.freeze + 3)) + 0.04 * seg(f, T.p1.recoilStart, T.p1.recoilLand) * (1 - seg(f, 125, 143));
   // hésitation au plan 3 avant de sauter
-  if (f >= 340 && f < 360) rotZ += 0.015 * Math.sin(f * 2.2) * Math.sin(((f - 340) / 20) * Math.PI);
-  // plan 4 : se penche dans le câlin et berce
+  if (f >= 438 && f < 460) rotZ += 0.015 * Math.sin(f * 2.2) * Math.sin(((f - 438) / 22) * Math.PI);
+  // « pas du tout » : consternation, petit tremblement
+  if (f >= T.dismay[0] && f < T.dismay[1]) rotZ += 0.02 * Math.sin(f * 3.1) * Math.sin(((f - T.dismay[0]) / (T.dismay[1] - T.dismay[0])) * Math.PI);
+  // plan 4 : se penche dans le câlin, berce, serre trop fort… POP
   let rock = 0;
-  if (f >= 432) {
-    rotZ += -0.07 * seg(f, 466, 476);
-    rock = -0.055 * Math.sin(((f - 478) / 64) * Math.PI * 2) * seg(f, 478, 500);
+  if (f >= 552 && f < P4.pop) {
+    rotZ += -0.07 * seg(f, 586, 596) - 0.035 * seg(f, P4.squeeze, P4.pop - 1);
+    rock = -0.055 * Math.sin(((f - 598) / 64) * Math.PI * 2) * seg(f, 598, 615) * (1 - seg(f, P4.squeeze - 4, P4.squeeze + 2));
     rotZ += rock;
-    sq += 0.05 * Math.exp(-Math.max(0, f - T.p4.contact) / 4) * (f >= T.p4.contact ? 1 : 0);
+    sq += 0.05 * Math.exp(-Math.max(0, f - P4.contact) / 4) * (f >= P4.contact ? 1 : 0);
+    sq += 0.06 * seg(f, P4.squeeze, P4.pop - 1) + 0.01 * Math.sin(f * 2.9) * seg(f, P4.squeeze, P4.pop);
+  }
+  if (f >= P4.pop) {
+    const t = f - P4.pop;
+    rotZ = -0.14 * Math.exp(-t / 5) * Math.cos(t * 0.55);
+    const p = t / 12;
+    if (p < 1) {
+      y += 0.13 * 4 * p * (1 - p);
+      sq += -0.14 * Math.sin(p * Math.PI);
+    } else sq += 0.15 * Math.exp(-(t - 12) / 3) * Math.cos((t - 12) * 0.95);
   }
   // respiration
   sq += 0.012 * Math.sin(f * 0.21);
@@ -125,26 +141,32 @@ function balloonState(f: number, c: ReturnType<typeof cactusState>) {
     1.62 + 0.03 * Math.sin((2 * Math.PI * f) / 53),
     -0.1 + 0.03 * Math.sin((2 * Math.PI * f) / 90)
   );
+  // hors champ pendant les gros plans (évite un bout de ballon coupé au bord du cadre)
+  sway.x += f >= 144 ? 0.4 * (1 - seg(f, 400, 450)) : 0;
   let pos = sway.clone();
   let tilt = -0.7 * (sway.x - 0.9);
   let comp = 0;
-  if (f >= 432) {
+  if (f >= 552) {
     const rest = V(c.x + 0.76 - c.rock * 1.0, 1.24, -0.02);
-    const k = seg(f, 434, T.p4.contact);
+    const k = seg(f, 556, P4.contact);
     pos.lerp(rest, k);
     tilt = lerp(tilt, 0.1 - c.rock * 1.2, k);
-    if (f >= T.p4.contact) {
-      const t = f - T.p4.contact;
+    if (f >= P4.contact) {
+      const t = f - P4.contact;
       comp = 0.16 * Math.exp(-t / 6) * Math.cos(t * 0.62);
       pos.x += 0.07 * Math.exp(-t / 7) * Math.sin(t * 0.45);
     }
-    if (f >= T.p4.boing2) {
-      const t = f - T.p4.boing2;
+    if (f >= P4.boing2) {
+      const t = f - P4.boing2;
       comp += 0.06 * Math.exp(-t / 5) * Math.cos(t * 0.7);
     }
-    comp += 0.03 * seg(f, T.p4.contact, T.p4.contact + 8) + Math.max(0, c.rock) * 0.5;
+    comp += 0.03 * seg(f, P4.contact, P4.contact + 8) + Math.max(0, c.rock) * 0.5;
+    // il serre trop fort : le latex se tend et frémit
+    const sqz = seg(f, P4.squeeze, P4.pop - 1);
+    comp += 0.17 * sqz + 0.018 * Math.sin(f * 3.3) * sqz;
+    pos.x -= 0.03 * sqz;
   }
-  return { pos, tilt, comp };
+  return { pos, tilt, comp, popped: f >= P4.pop };
 }
 
 function petalPose(slot: number, f: number) {
@@ -154,26 +176,40 @@ function petalPose(slot: number, f: number) {
   const axis = V(Math.cos(a) * Math.cos(0.5), Math.sin(0.5), Math.sin(a) * Math.cos(0.5));
   const fPos = FLOWER_C.clone().addScaledVector(V(Math.cos(a), 0, Math.sin(a)), 0.035);
   const fQuat = basisQuat(axis, UP);
-  const fScale = V(0.058, 0.105, 0.02);
+  const fScale = V(0.05, 0.112, 0.018);
   const cScale = V(0.05, 0.04, 0.05);
   const cPos = sp.tip.clone().addScaledVector(sp.n, -0.036 - 0.008);
   const cQuat = basisQuat(sp.n, V(0, 0, 1));
-  const detach = ev.pick + 6;
+  const detach = ev.pick + 5;
+  const showA = ev.pick + 11;
+  const showB = ev.pick + 17;
+  const showPos = V(ev.arm * 0.11, 1.38, 0.44);
+  const showQuat = basisQuat(UP, V(0, 0.2, 1)).multiply(new THREE.Quaternion().setFromAxisAngle(V(0, 0, 1), -ev.arm * 0.25));
+  const sScale = fScale.clone().multiplyScalar(1.2);
   if (f < detach) {
     // frisson quand la main l'attrape
     const w = f > ev.pick ? 0.12 * Math.sin(f * 3) : 0.02 * Math.sin(f * 0.3 + slot);
     const q = fQuat.clone().multiply(new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), w));
     return { pos: fPos, quat: q, scale: fScale, held: f >= ev.pick - 2 };
   }
+  const bez = (a: THREE.Vector3, k: THREE.Vector3, b: THREE.Vector3, u: number) =>
+    a.clone().multiplyScalar((1 - u) ** 2).addScaledVector(k, 2 * u * (1 - u)).addScaledVector(b, u * u);
+  if (f < showA) {
+    // arrachée de la fleur (petit étirement) puis montrée devant les yeux
+    const u = ease((f - detach) / (showA - detach));
+    const ctrl = fPos.clone().lerp(showPos, 0.5).add(V(0, 0.14, 0));
+    return { pos: bez(fPos, ctrl, showPos, u), quat: fQuat.clone().slerp(showQuat, u), scale: fScale.clone().lerp(sScale, u), held: true };
+  }
+  if (f < showB) {
+    const w = Math.sin((f - showA) * 1.2) * 0.22;
+    return { pos: showPos.clone().add(V(0, 0.01 * Math.sin((f - showA) * 0.8), 0)), quat: showQuat.clone().multiply(new THREE.Quaternion().setFromAxisAngle(V(0, 0, 1), w)), scale: sScale, held: true };
+  }
   if (f < ev.plant) {
-    const u = ease((f - detach) / (ev.plant - detach));
-    const ctrl = fPos.clone().lerp(cPos, 0.5).add(V(0, 0.12, 0.32)).add(sp.n.clone().multiplyScalar(0.1));
-    const p0 = fPos.clone().multiplyScalar((1 - u) ** 2);
-    const pos = p0.addScaledVector(ctrl, 2 * u * (1 - u)).addScaledVector(cPos, u * u);
-    const quat = fQuat.clone().slerp(cQuat, u);
-    quat.multiply(new THREE.Quaternion().setFromAxisAngle(V(0, 0, 1), Math.sin(u * Math.PI) * 0.6));
-    const sc = fScale.clone().lerp(cScale, ease(u * 1.3));
-    return { pos, quat, scale: sc, held: true };
+    const u = ease((f - showB) / (ev.plant - showB));
+    const ctrl = showPos.clone().lerp(cPos, 0.5).add(sp.n.clone().multiplyScalar(0.16)).add(V(0, 0.04, 0.1));
+    const quat = showQuat.clone().slerp(cQuat, u);
+    const sc = sScale.clone().lerp(cScale, ease(u * 1.2));
+    return { pos: bez(showPos, ctrl, cPos, u), quat, scale: sc, held: true };
   }
   const t = f - ev.plant;
   const pulse = 1 + 0.45 * Math.exp(-t / 2.2) * Math.cos(t * 1.1);
@@ -351,6 +387,17 @@ function balloonGeometry() {
   g.computeVertexNormals();
   return g;
 }
+function heartGeometry() {
+  const sh = new THREE.Shape();
+  sh.moveTo(0, -0.9);
+  sh.bezierCurveTo(-0.15, -0.6, -1, -0.2, -1, 0.35);
+  sh.bezierCurveTo(-1, 0.85, -0.45, 1.05, 0, 0.6);
+  sh.bezierCurveTo(0.45, 1.05, 1, 0.85, 1, 0.35);
+  sh.bezierCurveTo(1, -0.2, 0.15, -0.6, 0, -0.9);
+  const g = new THREE.ExtrudeGeometry(sh, { depth: 0.35, bevelEnabled: true, bevelThickness: 0.2, bevelSize: 0.15, bevelSegments: 4, curveSegments: 16 });
+  g.center();
+  return g;
+}
 function petalGeometry() {
   const g = new THREE.SphereGeometry(1, 32, 20);
   const p = g.attributes.position as THREE.BufferAttribute;
@@ -405,6 +452,9 @@ export const Scene: React.FC = () => {
       sill: new THREE.MeshStandardMaterial({ map: woodMap, roughness: 0.7 }),
       wall: new THREE.MeshStandardMaterial({ color: '#e7b1a3', roughness: 0.95 }),
       bg: new THREE.MeshBasicMaterial({ map: makeBackground(), toneMapped: false }),
+      heart: new THREE.MeshPhysicalMaterial({ color: '#ff5f8f', emissive: '#ff2f6a', emissiveIntensity: 0.35, roughness: 0.35, clearcoat: 1, transparent: true }),
+      flash: new THREE.MeshBasicMaterial({ color: '#fff3e0', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }),
+      shred: new THREE.MeshPhysicalMaterial({ color: '#d4111f', roughness: 0.3, clearcoat: 1, side: THREE.DoubleSide }),
       dust: new THREE.PointsMaterial({ map: dotTex(), color: '#ffe2a8', size: 0.022, transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true }),
     };
     // épines secondaires (instanciées)
@@ -439,7 +489,15 @@ export const Scene: React.FC = () => {
         mainSpine: new THREE.ConeGeometry(0.011, MAIN_LEN, 10),
         minorSpine: new THREE.ConeGeometry(0.0045, 0.06, 6),
         sphere: new THREE.SphereGeometry(1, 32, 20),
+        heart: heartGeometry(),
+        shred: new THREE.CircleGeometry(1, 6),
+        cap: new THREE.SphereGeometry(1, 32, 12, 0, Math.PI * 2, 0, Math.PI / 2),
       },
+      shreds: Array.from({ length: 18 }, () => {
+        const d = V(rand() - 0.5, rand() - 0.25, rand() - 0.5).normalize();
+        return { d, sp: 1.2 + rand() * 1.8, sx: 0.035 + rand() * 0.04, sy: 0.02 + rand() * 0.03, spin: V(rand() * 12 - 6, rand() * 12 - 6, rand() * 12 - 6) };
+      }),
+      hearts: Array.from({ length: 7 }, (_, i) => ({ x: (i - 3) * 0.09 + (rand() - 0.5) * 0.05, z: (rand() - 0.5) * 0.2, d: rand() * 6, s: 0.8 + rand() * 0.5 })),
       minor,
       dust,
     };
@@ -465,7 +523,7 @@ export const Scene: React.FC = () => {
 
   // ---------------- caméra responsive (cadrage par boîte de sécurité)
   const aspect = width / height;
-  const shot = f < 144 ? 0 : f < 288 ? 1 : f < 432 ? 2 : 3;
+  const shot = f < 144 ? 0 : f < 384 ? 1 : f < 552 ? 2 : 3;
   let target: THREE.Vector3, boxW: number, boxH: number, dir: THREE.Vector3, vfov: number;
   if (shot === 0) {
     const k = seg(f, 0, 143);
@@ -475,25 +533,26 @@ export const Scene: React.FC = () => {
     dir = V(0.06, 0.2, 1);
     vfov = 28;
   } else if (shot === 1) {
-    const k = seg(f, 144, 287);
-    target = V(c.x, lerp(1.04, 1.0, k), 0.12);
-    boxW = lerp(1.45, 1.35, k);
-    boxH = lerp(1.62, 1.52, k);
+    const k = seg(f, 144, 383);
+    target = V(c.x - 0.1, lerp(0.93, 0.9, k), 0.12);
+    boxW = lerp(1.5, 1.4, k);
+    boxH = lerp(1.9, 1.85, k);
     dir = V(lerp(-0.12, 0.08, k), 0.14, 1);
     vfov = 24;
   } else if (shot === 2) {
-    const k = seg(f, 344, 428);
-    target = V(lerp(c.x + 0.1, 0.08, k), lerp(1.0, 1.08, k), 0.05);
+    const k = seg(f, 448, 540);
+    target = V(lerp(c.x - 0.05, 0.08, k), lerp(0.93, 1.08, k), 0.05);
     boxW = lerp(1.6, 2.85, k);
-    boxH = lerp(1.62, 2.4, k);
+    boxH = lerp(1.9, 2.4, k);
     dir = V(lerp(0.22, 0.05, k), 0.15, 1);
     vfov = 26;
   } else {
-    const k = seg(f, 432, 575);
-    target = V(lerp(0.4, 0.45, k), 1.02, 0);
-    boxW = lerp(2.4, 2.1, k);
-    boxH = lerp(2.2, 2.0, k);
-    dir = V(lerp(0.08, 0.3, k), lerp(0.14, 0.2, k), 1);
+    const k = seg(f, 552, 650);
+    const k2 = seg(f, 684, 712);
+    target = V(lerp(0.4, 0.45, k), 1.02, 0).lerp(V(c.x + 0.05, 1.08, 0), k2);
+    boxW = lerp(lerp(2.4, 2.15, k), 1.4, k2);
+    boxH = lerp(lerp(2.2, 2.05, k), 1.5, k2);
+    dir = V(lerp(0.08, 0.3, k), lerp(0.14, 0.2, k), 1).lerp(V(0.1, 0.14, 1), k2);
     vfov = 30;
   }
   const tv = Math.tan(THREE.MathUtils.degToRad(vfov) / 2);
@@ -540,18 +599,23 @@ export const Scene: React.FC = () => {
       stretch = lerp(1, 1.15, reach);
     }
     // plan 4 : grands bras ouverts puis câlin
-    if (f >= 432) {
-      const open = seg(f, 436, 452);
-      const hug = seg(f, 462, 476);
+    if (f >= 552) {
+      const open = seg(f, P4.armsOpen, P4.armsOpen + 16);
+      const hug = seg(f, 582, 596);
       const wob = 0.06 * Math.sin(f * 0.9) * open * (1 - hug);
       const openDir = V(side * 0.95, 0.5 + wob, 0.3);
-      const bc = b.pos;
-      const wTarget = bc.clone().add(side < 0 ? V(-0.28, -0.4, 0.26) : V(-0.25, -0.25, -0.3));
+      const bc = f >= P4.pop ? balloonState(P4.pop - 1, cactusState(P4.pop - 1)).pos : b.pos;
+      const sqz = seg(f, P4.squeeze, P4.pop - 1) * 0.08;
+      const wTarget = bc.clone().add(side < 0 ? V(-0.28 + sqz, -0.4, 0.26 - sqz) : V(-0.25 + sqz, -0.25, -0.3 + sqz));
       const lt = toLocal(wTarget).sub(S);
       const hugDir = lt.clone().normalize();
       tgtDir = openDir.normalize().lerp(hugDir, hug);
       stretch = lerp(1.25, clamp(lt.length() / ARM_LEN, 0.7, 1.9), hug);
       w = open;
+      // après l'éclatement : bras figés dans le vide… puis ils retombent, penauds
+      const droop = seg(f, 684, 698);
+      tgtDir = tgtDir.clone().lerp(V(side * 0.55, -0.35, 0.45).normalize(), droop);
+      stretch = lerp(stretch, 1, droop);
     }
     const dirN = restDir.normalize().lerp(tgtDir, w).normalize();
     const s = lerp(1, stretch, w);
@@ -564,19 +628,21 @@ export const Scene: React.FC = () => {
   const eyeL = surf(-0.33, 1.2);
   const eyeR = surf(0.33, 1.2);
   let lookW: THREE.Vector3 = b.pos.clone();
-  if (f >= 144 && f < 288) {
-    const ev = EVENTS.find((e) => f >= e.pick - 10 && f < e.plant + 6);
-    lookW = ev ? V(c.x, c.y, 0).add(petalPose(ev.slot, f).pos.applyAxisAngle(UP, c.rotY)) : V(c.x, 1.0, 3);
-  } else if (f >= 288 && f < 350) {
-    const ev = EVENTS[5];
-    lookW = V(c.x, c.y, 0).add(petalPose(ev.slot, Math.max(f, ev.pick - 4)).pos.applyAxisAngle(UP, c.rotY));
+  if (f >= 144 && f < 440) {
+    const ev = EVENTS.find((e) => f >= e.pick - 10 && f < e.plant + 4);
+    lookW = ev ? V(c.x, c.y, 0).add(petalPose(ev.slot, Math.max(f, ev.pick)).pos.applyAxisAngle(UP, c.rotY)) : V(c.x, 1.0, 3);
+    if (f >= T.dismay[0] && f < T.dismay[1]) lookW = V(c.x, 0.3, 2);
   } else if (f >= 100 && f < 144) lookW = V(c.x - 0.3, 0.6, 2);
+  if (f >= P4.pop) lookW = f >= P4.lookCam ? camPos.clone() : V(c.x + 0.9, 1.25, 0.4);
   const lookL = toLocal(lookW);
-  const blinkFrames = [30, 128, 197, 300, 392, 446];
+  const blinkFrames = [30, 128, 199, 310, 392, 446, 530, ...P4.blink];
   const blink = blinkFrames.some((bf) => f >= bf && f < bf + 3) ? 0.12 : 1;
-  const scared = f >= T.p1.freeze && f < T.p1.recoilLand ? 1 : 0;
-  const happy = f >= T.p4.boing + 4;
-  const eyeScale = (scared ? 1.25 : f >= 436 && !happy ? 1.12 : 1) * 1;
+  const shock = f >= P4.pop && f < P4.lookCam - 2;
+  const dismay = f >= T.dismay[0] + 3 && f < T.dismay[1];
+  const scared = (f >= T.p1.freeze && f < T.p1.recoilLand) || shock ? 1 : 0;
+  const happy = f >= P4.boing + 4 && f < P4.pop;
+  const eyeScale = shock ? 1.42 : scared ? 1.25 : f >= 556 && !happy ? 1.12 : 1;
+  const mouth = scared ? 'o' : dismay ? 'frown' : happy ? 'big' : 'smile';
 
   const eye = (pos: THREE.Vector3) => {
     const fwd = V(pos.x, 0, pos.z).normalize();
@@ -590,7 +656,7 @@ export const Scene: React.FC = () => {
             <mesh geometry={assets.geo.sphere} material={assets.mats.eyeW} position={pos} scale={[pr, pr * blink * 1.12, pr * 0.75]} castShadow />
             {blink > 0.5 && (
               <>
-                <mesh geometry={assets.geo.sphere} material={assets.mats.pupil} position={pos.clone().addScaledVector(pdir, pr * 0.62)} scale={pr * (scared ? 0.42 : 0.55)} />
+                <mesh geometry={assets.geo.sphere} material={assets.mats.pupil} position={pos.clone().addScaledVector(pdir, pr * 0.62)} scale={pr * (shock ? 0.3 : scared ? 0.42 : 0.55)} />
                 <mesh geometry={assets.geo.sphere} material={assets.mats.glint} position={pos.clone().addScaledVector(pdir, pr * 0.62).addScaledVector(fwd, pr * 0.5).add(V(0.012, 0.014, 0))} scale={0.009} />
               </>
             )}
@@ -605,13 +671,23 @@ export const Scene: React.FC = () => {
     );
   };
   const mouthPos = surf(0, 1.095).add(V(0, 0, 0.004));
-  const blushOp = happy ? 0.95 : f >= 432 ? 0.8 : 0.65;
+  const blushOp = happy || f >= P4.lookCam ? 0.95 : f >= 552 ? 0.8 : 0.65;
 
   // ---------------- ficelle du ballon
-  const knot = b.pos.clone().add(V(0, -0.38 * 1.18 - 0.01, 0).applyAxisAngle(V(0, 0, 1), b.tilt));
+  const knotOf = (bs: { pos: THREE.Vector3; tilt: number }) => bs.pos.clone().add(V(0, -0.38 * 1.18 - 0.01, 0).applyAxisAngle(V(0, 0, 1), bs.tilt));
+  const popB = balloonState(P4.pop - 1, cactusState(P4.pop - 1));
+  let knot = knotOf(b);
   const weight = V(1.12, 0.03, 0.18);
-  const slack = f >= 432 ? seg(f, 440, 470) : 0;
-  const mid = knot.clone().lerp(weight, 0.5).add(V(0.12 * Math.sin(f * 0.07), -0.25 * slack, 0));
+  const slack = f >= 552 ? seg(f, 560, 590) : 0;
+  let mid = knot.clone().lerp(weight, 0.5).add(V(0.12 * Math.sin(f * 0.07), -0.25 * slack, 0));
+  if (b.popped) {
+    // la ficelle retombe mollement sur le rebord
+    const t = (f - P4.pop) / 24;
+    const k0 = knotOf(popB);
+    knot = V(k0.x + 0.1 * Math.min(t, 0.5), Math.max(0.012, k0.y - 0.5 * 9.8 * 0.35 * t * t), k0.z + 0.08 * Math.min(t, 0.5));
+    mid = knot.clone().lerp(weight, 0.5);
+    mid.y = Math.max(0.01, mid.y * (1 - ease(t * 2)) - 0.02);
+  }
   const stringGeo = useMemo(() => new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(knot, mid, weight), 48, 0.0035, 6, false), [f]);
 
   // ---------------- poussières
@@ -686,14 +762,19 @@ export const Scene: React.FC = () => {
               {/* visage */}
               {eye(eyeL)}
               {eye(eyeR)}
-              {scared ? (
+              {mouth === 'o' ? (
                 <mesh position={mouthPos}>
-                  <torusGeometry args={[0.017, 0.007, 10, 24]} />
+                  <torusGeometry args={[shock ? 0.024 : 0.017, 0.007, 10, 24]} />
+                  <primitive object={assets.mats.lid} attach="material" />
+                </mesh>
+              ) : mouth === 'frown' ? (
+                <mesh position={mouthPos.clone().add(V(0, -0.012, 0))} rotation={[-0.1, 0, 0]}>
+                  <torusGeometry args={[0.022, 0.0065, 10, 24, Math.PI]} />
                   <primitive object={assets.mats.lid} attach="material" />
                 </mesh>
               ) : (
-                <mesh position={mouthPos.clone().add(V(0, 0.012, 0))} rotation={[0.25, 0, Math.PI]}>
-                  <torusGeometry args={[happy ? 0.034 : 0.024, 0.0065, 10, 24, Math.PI]} />
+                <mesh position={mouthPos.clone().add(V(0, 0.012, 0))} rotation={[0.25, 0, Math.PI + (f >= P4.lookCam ? 0.25 : 0)]}>
+                  <torusGeometry args={[mouth === 'big' ? 0.034 : 0.024, 0.0065, 10, 24, Math.PI]} />
                   <primitive object={assets.mats.lid} attach="material" />
                 </mesh>
               )}
@@ -724,8 +805,62 @@ export const Scene: React.FC = () => {
         </group>
       </group>
 
+      {/* ------------- coeurs (« à la folie ! » et câlin) */}
+      {[
+        { start: T.hearts, n: 7, y: 1.55 },
+        { start: 604, n: 4, y: 1.55 },
+      ].map((burst, bi) =>
+        assets.hearts.slice(0, burst.n).map((h, i) => {
+          const t = f - burst.start - h.d;
+          if (t < 0 || t > 34) return null;
+          const sc = 0.05 * h.s * Math.min(1, t / 5) * (1 - seg(t, 24, 34)) * (1 + 0.12 * Math.sin(t * 0.8));
+          return (
+            <mesh key={`${bi}-${i}`} geometry={assets.geo.heart} material={assets.mats.heart} position={[c.x + h.x * (bi ? 1.5 : 1) + 0.03 * Math.sin(t * 0.3 + i), burst.y + t * 0.011, h.z + 0.1]} rotation={[0, 0.3 * Math.sin(t * 0.2 + i), 0.15 * Math.sin(t * 0.25 + i)]} scale={sc} castShadow />
+          );
+        })
+      )}
+
+      {/* ------------- POP : éclair, lambeaux de latex, chapeau */}
+      {b.popped && f < P4.pop + 4 && (
+        <mesh geometry={assets.geo.sphere} material={assets.mats.flash} position={popB.pos} scale={0.25 + 0.08 * (f - P4.pop)} material-opacity={0.55 * (1 - (f - P4.pop) / 4)} />
+      )}
+      {b.popped &&
+        assets.shreds.map((sh, i) => {
+          const t = (f - P4.pop) / 24;
+          const k = 3.2;
+          const h = (1 - Math.exp(-k * t)) / k;
+          const p0 = popB.pos.clone().addScaledVector(sh.d, 0.3);
+          const pos = p0.addScaledVector(sh.d, sh.sp * h);
+          pos.y += sh.d.y * 0 - 0.5 * 2.2 * t * t;
+          const landed = pos.y <= 0.008;
+          if (landed) pos.y = 0.008;
+          const rt = landed ? 0 : t;
+          return (
+            <mesh key={i} geometry={assets.geo.shred} material={assets.mats.shred} position={pos} rotation={landed ? [-Math.PI / 2, 0, i] : [sh.spin.x * rt, sh.spin.y * rt, sh.spin.z * rt]} scale={[sh.sx, sh.sy, 1]} castShadow />
+          );
+        })}
+      {b.popped &&
+        (() => {
+          // le noeud du ballon atterrit sur la tête du cactus comme un petit béret
+          const u = ease((f - P4.pop) / 16);
+          const head = V(c.x - Math.sin(c.rotZ) * 1.5, c.y + 0.46 + (Y1 + 0.03 - 0.46) * (1 - c.sq), 0);
+          const from = popB.pos.clone();
+          const ctrl = from.clone().lerp(head, 0.5).add(V(0, 0.5, 0.1));
+          const pos = from.clone().multiplyScalar((1 - u) ** 2).addScaledVector(ctrl, 2 * u * (1 - u)).addScaledVector(head, u * u);
+          const land = f - P4.pop - 16;
+          const squish = land >= 0 ? 1 + 0.35 * Math.exp(-land / 3) * Math.cos(land * 1.1) : 1;
+          return (
+            <group position={pos} rotation={[0.15 * (1 - u), (f - P4.pop) * 0.3 * (1 - u), c.rotZ - 0.25 * u]}>
+              <mesh geometry={assets.geo.cap} material={assets.mats.shred} scale={[0.1 * squish, 0.05 / squish, 0.1 * squish]} castShadow />
+              <mesh material={assets.mats.latex} position={[0.01, 0.06 / squish, 0]} rotation={[0, 0, -0.3]}>
+                <coneGeometry args={[0.022, 0.04, 16]} />
+              </mesh>
+            </group>
+          );
+        })()}
+
       {/* ------------- ballon */}
-      <group position={b.pos} rotation={[0, 0, b.tilt]}>
+      <group position={b.pos} rotation={[0, 0, b.tilt]} visible={!b.popped}>
         <group scale={[1 - comp, 1 + comp * 0.55, 1 + comp * 0.55]}>
           <mesh geometry={assets.geo.balloon} material={assets.mats.latex} castShadow />
           <mesh material={assets.mats.latex} position={[0, -0.38 * 1.18 + 0.005, 0]} rotation={[Math.PI, 0, 0]}>

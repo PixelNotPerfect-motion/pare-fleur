@@ -1,5 +1,5 @@
-// Synthèse offline 100 % code : valse boîte à musique + bruitages synchronisés.
-// Sortie : public/cactus_audio.wav (48 kHz, stéréo, 16 bits).
+// Synthèse offline 100 % code : berceuse douce (guitare nylon + nappe + mélodie feutrée)
+// et bruitages synchronisés aux frames. Sortie : public/cactus_audio.wav (48 kHz, stéréo, 16 bits).
 import { writeFileSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -11,11 +11,12 @@ const DUR = T.duration / T.fps;
 const N = Math.ceil(DUR * SR);
 const L = new Float32Array(N);
 const R = new Float32Array(N);
-const send = new Float32Array(N); // bus réverbe (mono)
-const f2s = (f) => (f / T.fps) * SR;
+const send = new Float32Array(N); // bus réverbe
+const fsec = (frame) => frame / T.fps;
 const mtof = (m) => 440 * Math.pow(2, (m - 69) / 12);
+const POP = fsec(T.p4.pop);
 
-let seed = 12345;
+let seed = 4242;
 const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296) * 2 - 1;
 
 function add(i, v, pan = 0, rev = 0.3) {
@@ -26,99 +27,111 @@ function add(i, v, pan = 0, rev = 0.3) {
   R[i] += v * gr;
   send[i] += v * rev;
 }
+// la musique s'arrête net au moment du POP (sauf ce qui est explicitement après)
+const musicGate = (t) => (t < POP ? 1 : 0);
 
-// --- Célesta : partiels sinusoïdaux, attaque cristalline, décroissance exponentielle
-function celesta(t, midi, vel = 0.2, pan = 0, len = 2.2) {
+// --- Guitare nylon (Karplus-Strong, attaque adoucie)
+function pluck(t, midi, vel = 0.2, pan = 0, len = 2.5, gated = true) {
   const f = mtof(midi);
+  const P = Math.round(SR / f);
+  const buf = new Float32Array(P);
+  let lp = 0;
+  for (let k = 0; k < P; k++) {
+    lp += (rnd() - lp) * 0.35; // excitation filtrée : son rond, pas métallique
+    buf[k] = lp;
+  }
   const start = Math.floor(t * SR);
   const n = Math.floor(len * SR);
-  const parts = [
-    [1, 1, 1.1],
-    [2, 0.28, 0.55],
-    [3, 0.06, 0.3],
-    [4.07, 0.1, 0.18],
-    [6.9, 0.03, 0.08],
-  ];
+  let idx = 0, prev = 0;
   for (let k = 0; k < n; k++) {
+    const i = start + k;
+    if (gated && i / SR >= POP) break;
+    const cur = buf[idx];
+    const nxt = 0.5 * (cur + prev) * 0.9975;
+    prev = cur;
+    buf[idx] = nxt;
+    idx = (idx + 1) % P;
+    const env = Math.min(1, k / 60) * (k > n - 4000 ? (n - k) / 4000 : 1);
+    add(i, cur * vel * env, pan, 0.3);
+  }
+}
+// --- Nappe chaude : sinus légèrement désaccordés, attaque lente
+function pad(t, notes, len, vel = 0.03) {
+  const start = Math.floor(t * SR);
+  const n = Math.floor(len * SR);
+  for (let k = 0; k < n; k++) {
+    const i = start + k;
     const tt = k / SR;
-    const att = Math.min(1, tt / 0.004);
-    const rel = k > n - 2400 ? (n - k) / 2400 : 1;
+    const g = musicGate(i / SR);
+    if (!g) break;
+    const env = Math.min(1, tt / 1.2) * Math.min(1, (len - tt) / 1.0);
     let s = 0;
-    for (const [m, a, tau] of parts) s += a * Math.sin(2 * Math.PI * f * m * tt) * Math.exp(-tt / tau);
-    add(start + k, s * vel * att * rel, pan, 0.45);
+    for (const m of notes) {
+      const f = mtof(m);
+      s += Math.sin(2 * Math.PI * f * 0.998 * tt) + Math.sin(2 * Math.PI * f * 1.002 * tt + 1) + 0.2 * Math.sin(4 * Math.PI * f * tt);
+    }
+    add(i, (s / notes.length) * vel * env, 0, 0.5);
   }
 }
-
-// --- Basse douce (sinus + 2e harmonique légère)
-function bass(t, midi, vel = 0.16, len = 1.9) {
+// --- Mélodie feutrée (sinus + 2e harmonique, attaque douce, léger vibrato)
+function soft(t, midi, dur, vel = 0.09, pan = 0.1, gated = true) {
   const f = mtof(midi);
   const start = Math.floor(t * SR);
-  const n = Math.floor(len * SR);
+  const n = Math.floor((dur + 0.6) * SR);
+  let ph = 0;
   for (let k = 0; k < n; k++) {
+    const i = start + k;
+    if (gated && !musicGate(i / SR)) break;
     const tt = k / SR;
-    const env = Math.min(1, tt / 0.02) * Math.exp(-tt / 1.2) * (k > n - 3000 ? (n - k) / 3000 : 1);
-    const s = Math.sin(2 * Math.PI * f * tt) + 0.15 * Math.sin(4 * Math.PI * f * tt);
-    add(start + k, s * vel * env, -0.1, 0.2);
+    const vib = 1 + 0.003 * Math.sin(2 * Math.PI * 5 * tt) * Math.min(1, tt / 0.4);
+    ph += (2 * Math.PI * f * vib) / SR;
+    const env = Math.min(1, tt / 0.05) * Math.exp(-tt / (dur * 0.9 + 0.3)) * (tt > dur ? Math.max(0, 1 - (tt - dur) / 0.6) : 1);
+    add(i, (Math.sin(ph) + 0.18 * Math.sin(2 * ph) + 0.05 * Math.sin(3 * ph)) * vel * env, pan, 0.45);
   }
 }
 
-// ---------------- Partition : valse 3/4, 90 BPM, mesure = 2 s, 12 mesures
-const beat = 2 / 3;
-const chords = [
-  [45, [69, 72, 76]], // Am
-  [38, [65, 69, 74]], // Dm
-  [43, [67, 71, 74]], // G
-  [36, [64, 67, 72]], // C
-  [41, [65, 69, 72]], // F
-  [38, [65, 69, 74]], // Dm
-  [40, [64, 68, 71]], // E
-  [40, [62, 68, 71]], // E7
-  [45, [69, 72, 76]], // Am
-  [41, [65, 69, 72, 77]], // F  (plan 4, chaleureux)
-  [43, [67, 71, 74, 79]], // G
-  [36, [64, 67, 72, 76]], // C
+// ---------------- Partition : 4/4 à 80 BPM, mesure = 3 s, fa majeur, registre médium
+const bar = 3;
+const eighth = bar / 8;
+// [basse, accord pour l'arpège]
+const prog = [
+  [41, [53, 57, 60, 64]], // Fmaj7
+  [45, [52, 57, 60, 64]], // Am7
+  [46, [53, 58, 62, 65]], // Bbmaj7
+  [48, [52, 55, 60, 64]], // C
+  [41, [53, 57, 60, 64]], // Fmaj7
+  [38, [53, 57, 60, 62]], // Dm7
+  [43, [53, 55, 58, 62]], // Gm7
+  [48, [52, 55, 58, 64]], // C7
+  [46, [53, 58, 62, 65]], // Bbmaj7 (plan 4, câlin)
+  [48, [53, 55, 60, 65]], // Csus4 ... coupé par le POP
 ];
-// [mesure, temps, midi, durée(temps)]
-const melody = [
-  [0, 0, 76, 1], [0, 1, 81, 1], [0, 2, 84, 1],
-  [1, 0, 81, 1.5], [1, 1.5, 77, 0.5], [1, 2, 74, 1],
-  [2, 0, 83, 1], [2, 1, 86, 1], [2, 2, 79, 1],
-  [3, 0, 76, 2], [3, 2, 79, 1],
-  [4, 0, 81, 1], [4, 1, 84, 1], [4, 2, 81, 1],
-  [5, 0, 77, 1.5], [5, 1.5, 76, 0.5], [5, 2, 74, 1],
-  [6, 0, 80, 1], [6, 1, 83, 1], [6, 2, 88, 1],
-  [7, 0, 86, 2], [7, 2, 83, 1],
-  [8, 0, 84, 1], [8, 1, 83, 0.5], [8, 1.5, 81, 0.5], [8, 2, 76, 1],
-  [9, 0, 81, 1], [9, 1, 84, 1], [9, 2, 89, 1],
-  [10, 0, 86, 1], [10, 1, 83, 1], [10, 2, 79, 1],
-  [11, 0, 88, 3],
-];
-for (const [b, bt, m] of melody) {
-  const t = b * 2 + bt * beat + 0.05;
-  const warm = b >= 9;
-  celesta(t, m, warm ? 0.2 : 0.17, 0.15, 2.4);
-  if (warm) celesta(t + 0.004, m - 12, 0.08, -0.2, 2.4); // doublure à l'octave
-}
-chords.forEach(([b, notes], i) => {
-  const t = i * 2 + 0.05;
-  bass(t, b, i >= 9 ? 0.2 : 0.15);
-  for (const bt of [1, 2]) {
-    notes.slice(0, 3).forEach((n, j) => celesta(t + bt * beat + j * 0.012, n - 12, 0.045, -0.35 + j * 0.2, 1.4));
-  }
-  // arpèges : discrets aux plans 2-3, plus présents au plan 4
-  if (i >= 3) {
-    const arp = [...notes, notes[1] + 12];
-    const vel = i >= 9 ? 0.07 : 0.035;
-    for (let k = 0; k < 6; k++) celesta(t + k * (beat / 2), arp[k % arp.length] + 12, vel, 0.5 - (k % 3) * 0.3, 1.2);
-  }
+prog.forEach(([b, ch], i) => {
+  const t0 = i * bar + 0.05;
+  pluck(t0, b, 0.26, -0.2, 3.2);
+  pad(t0, ch.slice(0, 3).map((m) => m - 12 + 12), bar + 0.4, i >= 8 ? 0.035 : 0.025);
+  // arpège en picking lent : 6 notes par mesure, rien d'aigu
+  const pattern = [0, 2, 1, 3, 2, 1];
+  pattern.forEach((p, k) => {
+    const t = t0 + (k === 0 ? 1 : k + 1.5) * eighth;
+    pluck(t, ch[p], 0.12 + (k % 2 ? 0 : 0.03), 0.25 - (k % 3) * 0.15, 2.4);
+  });
 });
-// dernier accord étincelant
-[72, 76, 79, 84, 88, 91].forEach((n, k) => celesta(22.05 + k * 0.07, n, 0.07, -0.4 + k * 0.16, 1.9));
-// petit glissando "frayeur" quand il recule (plan 1)
-[88, 84, 81, 77].forEach((n, k) => celesta(T.p1.recoilStart / T.fps + k * 0.06, n, 0.06, -0.3, 0.8));
+// mélodie : entre au plan 2, phrases simples et posées (do4-ré5)
+const mel = [
+  // [temps (s), midi, durée]
+  [6.1, 69, 1.4], [7.5, 67, 0.7], [8.2, 65, 1.6],
+  [9.1, 64, 0.7], [9.8, 65, 0.7], [10.5, 67, 1.6],
+  [12.1, 69, 1.4], [13.5, 72, 0.7], [14.2, 70, 1.8],
+  [15.1, 69, 0.7], [15.8, 67, 0.7], [16.5, 65, 1.6],
+  [18.1, 62, 1.2], [19.4, 65, 0.7], [20.1, 67, 1.8],
+  [21.1, 64, 0.7], [21.8, 67, 0.7], [22.5, 72, 1.3],
+  [24.05, 74, 1.4], [25.4, 72, 0.7], [26.1, 70, 0.9], [26.9, 69, 1.5],
+];
+for (const [t, m, d] of mel) soft(t, m, d, 0.085);
 
 // ---------------- Bruitages
-// Brise : bruit rose filtré, amplitude lentement modulée
+// Brise
 {
   let b0 = 0, b1 = 0, b2 = 0, lp = 0;
   for (let i = 0; i < N; i++) {
@@ -127,18 +140,17 @@ chords.forEach(([b, notes], i) => {
     b1 = 0.963 * b1 + w * 0.2965;
     b2 = 0.57 * b2 + w * 1.0527;
     const pink = (b0 + b1 + b2 + w * 0.1848) * 0.12;
-    lp += (pink - lp) * 0.06;
+    lp += (pink - lp) * 0.05;
     const t = i / SR;
     const env = 0.5 + 0.5 * Math.sin(t * 0.7) * Math.sin(t * 0.23 + 1);
-    const fade = Math.min(1, t / 1.5, (DUR - t) / 1.5);
-    const v = lp * (0.035 + 0.035 * env) * fade;
-    L[i] += v * (0.8 + 0.2 * Math.sin(t * 0.5));
-    R[i] += v * (0.8 - 0.2 * Math.sin(t * 0.5));
+    const fade = Math.min(1, t / 1.5, (DUR - t) / 1.0);
+    const v = lp * (0.03 + 0.03 * env) * fade;
+    L[i] += v;
+    R[i] += v * 0.9;
   }
 }
-// Frottement de latex : bruit passe-bande résonant avec glissement de fréquence
-function latex(frame, vel = 0.12, len = 0.35, f0 = 700, f1 = 1300) {
-  const start = Math.floor(f2s(frame));
+function latex(frame, vel = 0.1, len = 0.35, f0 = 600, f1 = 1100) {
+  const start = Math.floor(fsec(frame) * SR);
   const n = Math.floor(len * SR);
   let y1 = 0, y2 = 0;
   for (let k = 0; k < n; k++) {
@@ -148,27 +160,37 @@ function latex(frame, vel = 0.12, len = 0.35, f0 = 700, f1 = 1300) {
     const w = (2 * Math.PI * f) / SR;
     const y = rnd() * 0.08 + 2 * q * Math.cos(w) * y1 - q * q * y2;
     y2 = y1; y1 = y;
-    const env = Math.sin(p * Math.PI) ** 2;
-    add(start + k, y * vel * env * 0.6, 0.35, 0.25);
+    add(start + k, y * vel * Math.sin(p * Math.PI) ** 2 * 0.6, 0.35, 0.25);
   }
 }
-// Pop doux : sinus avec chute de hauteur + petit clic
-function pop(frame, vel = 0.22, pitch = 1) {
-  const start = Math.floor(f2s(frame));
+function pop(frame, vel = 0.2, pitch = 1) {
+  const start = Math.floor(fsec(frame) * SR);
   const n = Math.floor(0.16 * SR);
   let ph = 0;
   for (let k = 0; k < n; k++) {
     const tt = k / SR;
-    const f = (320 + 700 * Math.exp(-tt / 0.012)) * pitch;
+    const f = (300 + 600 * Math.exp(-tt / 0.012)) * pitch;
     ph += (2 * Math.PI * f) / SR;
     const env = Math.min(1, tt / 0.002) * Math.exp(-tt / 0.035);
-    const click = k < 200 ? rnd() * Math.exp(-k / 40) * 0.3 : 0;
-    add(start + k, (Math.sin(ph) * env + click) * vel, -0.1, 0.35);
+    const click = k < 200 ? rnd() * Math.exp(-k / 40) * 0.25 : 0;
+    add(start + k, (Math.sin(ph) * env + click) * vel, -0.1, 0.3);
   }
 }
-// Petit pas / atterrissage : bruit sourd
-function thud(frame, vel = 0.3) {
-  const start = Math.floor(f2s(frame));
+function tick(frame, vel = 0.08) {
+  // petit "tic" boisé quand il arrache un pétale
+  const start = Math.floor(fsec(frame) * SR);
+  const n = Math.floor(0.06 * SR);
+  let y1 = 0, y2 = 0;
+  const w = (2 * Math.PI * 1800) / SR, q = 0.97;
+  for (let k = 0; k < n; k++) {
+    const x = k < 30 ? rnd() : 0;
+    const y = x + 2 * q * Math.cos(w) * y1 - q * q * y2;
+    y2 = y1; y1 = y;
+    add(start + k, y * vel * 0.15 * Math.exp(-k / 600), 0.2, 0.2);
+  }
+}
+function thud(frame, vel = 0.28) {
+  const start = Math.floor(fsec(frame) * SR);
   const n = Math.floor(0.22 * SR);
   let ph = 0, lp = 0;
   for (let k = 0; k < n; k++) {
@@ -180,56 +202,93 @@ function thud(frame, vel = 0.3) {
     add(start + k, (Math.sin(ph) * 0.8 + lp * 0.5) * env * vel, -0.2, 0.15);
   }
 }
-// Petit "hop" (souffle léger au décollage)
-function hopWhoosh(frame, vel = 0.05) {
-  const start = Math.floor(f2s(frame));
-  const n = Math.floor(0.2 * SR);
+function whoosh(frame, vel = 0.05, len = 0.2) {
+  const start = Math.floor(fsec(frame) * SR);
+  const n = Math.floor(len * SR);
   let hp = 0, prev = 0;
   for (let k = 0; k < n; k++) {
     const w = rnd();
     hp = 0.9 * (hp + w - prev); prev = w;
-    const p = k / n;
-    add(start + k, hp * Math.sin(p * Math.PI) * vel, -0.2, 0.2);
+    add(start + k, hp * Math.sin((k / n) * Math.PI) * vel, -0.2, 0.2);
   }
 }
-// Boing tendre et amorti
-function boing(frame, vel = 0.28, base = 170) {
-  const start = Math.floor(f2s(frame));
-  const n = Math.floor(1.1 * SR);
+function boing(frame, vel = 0.26, base = 170) {
+  const start = Math.floor(fsec(frame) * SR);
+  const n = Math.floor(1.0 * SR);
   let ph = 0, ph2 = 0;
   for (let k = 0; k < n; k++) {
     const tt = k / SR;
-    const wob = Math.sin(2 * Math.PI * 8 * tt) * 70 * Math.exp(-tt / 0.25);
-    const f = base + wob + 60 * Math.exp(-tt / 0.05);
+    const f = base + Math.sin(2 * Math.PI * 8 * tt) * 70 * Math.exp(-tt / 0.25) + 60 * Math.exp(-tt / 0.05);
     ph += (2 * Math.PI * f) / SR;
     ph2 += (2 * Math.PI * f * 2.01) / SR;
-    const env = Math.min(1, tt / 0.006) * Math.exp(-tt / 0.32);
+    const env = Math.min(1, tt / 0.006) * Math.exp(-tt / 0.3);
     add(start + k, (Math.sin(ph) + 0.25 * Math.sin(ph2)) * env * vel, 0.1, 0.3);
   }
 }
+// petit "wouh" descendant (déception)
+function wah(t, m0, m1, dur, vel = 0.1) {
+  const start = Math.floor(t * SR);
+  const n = Math.floor(dur * SR);
+  let ph = 0;
+  for (let k = 0; k < n; k++) {
+    const p = k / n;
+    const f = mtof(m0 + (m1 - m0) * p) * (1 + 0.01 * Math.sin(k / SR * 2 * Math.PI * 6));
+    ph += (2 * Math.PI * f) / SR;
+    const env = Math.min(1, k / 1500) * (1 - p) ** 0.6;
+    add(start + k, (Math.sin(ph) + 0.35 * Math.sin(2 * ph) + 0.15 * Math.sin(3 * ph)) * env * vel, 0, 0.3);
+  }
+}
+// grand POP
+function bigPop(frame) {
+  const start = Math.floor(fsec(frame) * SR);
+  const n = Math.floor(0.9 * SR);
+  let lp = 0, ph = 0;
+  for (let k = 0; k < n; k++) {
+    const tt = k / SR;
+    const w = rnd();
+    lp += (w - lp) * (0.6 * Math.exp(-tt / 0.03) + 0.05);
+    ph += (2 * Math.PI * (55 + 90 * Math.exp(-tt / 0.02))) / SR;
+    const crack = w * Math.exp(-tt / 0.008);
+    const body = lp * Math.exp(-tt / 0.09);
+    const thump = Math.sin(ph) * Math.exp(-tt / 0.07);
+    add(start + k, (crack * 0.9 + body * 1.1 + thump * 0.7) * 0.32, 0.15, 0.5);
+  }
+}
 
-// Plan 1 : balancement du ballon, pas, frayeur, recul
-latex(18, 0.08); latex(58, 0.06);
-thud(T.p1.stepLand, 0.22); hopWhoosh(T.p1.stepStart, 0.04);
-latex(T.p1.freeze, 0.07, 0.25, 1200, 1700);
-hopWhoosh(T.p1.recoilStart, 0.05); thud(T.p1.recoilLand, 0.25);
-latex(124, 0.06);
-// Plans 2-3 : cueillette (tic léger) + pop doux à chaque pétale planté
+// Plan 1
+latex(18, 0.07); latex(58, 0.05);
+whoosh(T.p1.stepStart, 0.04); thud(T.p1.stepLand, 0.2);
+latex(T.p1.freeze, 0.06, 0.25, 1000, 1500);
+whoosh(T.p1.recoilStart, 0.05); thud(T.p1.recoilLand, 0.24);
+// Effeuillage : tic à l'arrachage, pop doux à la plantation
 T.petals.forEach((p, i) => {
-  celesta(p.pick / T.fps, 96 + (i % 3) * 2, 0.025, -0.2, 0.5);
-  pop(p.plant, 0.2, 1 + i * 0.06);
+  tick(p.pick + 5, 0.1);
+  pop(p.plant, 0.18, 0.9 + (i % 4) * 0.05);
 });
+// « pas du tout » : petit wouh déçu
+wah(fsec(T.dismay[0] + 4), 62, 57, 0.7, 0.07);
+// « à la folie ! » : glissando de guitare qui monte + coeurs
+[60, 64, 67, 72, 76].forEach((m, k) => pluck(fsec(T.hearts) + k * 0.06, m, 0.1, -0.3 + k * 0.15, 2.0));
 // Sautillements
-T.hops.forEach(([a, b]) => { hopWhoosh(a, 0.045); thud(b, 0.24); });
-// Plan 4 : câlin, boing, bercement
-latex(T.p4.contact - 2, 0.12, 0.4, 500, 1000);
-boing(T.p4.boing, 0.3, 165);
-boing(T.p4.boing2, 0.12, 190);
-latex(530, 0.07, 0.5, 450, 800);
-latex(556, 0.05, 0.5, 450, 800);
+T.hops.forEach(([a, b]) => { whoosh(a, 0.045); thud(b, 0.24); });
+// Plan 4 : câlin, boing, serrage, POP
+latex(T.p4.contact - 2, 0.1, 0.4, 500, 900);
+boing(T.p4.boing, 0.28, 165);
+boing(T.p4.boing2, 0.11, 190);
+latex(T.p4.squeeze, 0.13, 0.55, 700, 1600);
+latex(T.p4.squeeze + 8, 0.15, 0.25, 1300, 2000);
+bigPop(T.p4.pop);
+// lambeaux qui retombent, noeud qui atterrit sur la tête
+[6, 9, 11, 14, 17].forEach((d, k) => tick(T.p4.pop + d, 0.06 + 0.02 * (k % 2)));
+pop(T.p4.pop + 16, 0.14, 0.7);
+// clignements d'yeux : deux minuscules notes
+T.p4.blink.forEach((bf, k) => soft(fsec(bf), 79 - k * 3, 0.15, 0.04, 0, false));
+// « oups » : deux notes descendantes, un peu penaudes
+soft(fsec(T.p4.oups - 2), 64, 0.35, 0.09, 0, false);
+soft(fsec(T.p4.oups + 7), 60, 0.9, 0.09, 0, false);
 
-// ---------------- Réverbe (Freeverb simplifiée) sur le bus
-function reverb(input, combs, aps, damp = 0.3, fb = 0.82) {
+// ---------------- Réverbe (Freeverb simplifiée)
+function reverb(input, combs, aps, damp = 0.35, fb = 0.8) {
   const out = new Float32Array(N);
   for (const d of combs) {
     const buf = new Float32Array(d);
@@ -258,23 +317,23 @@ function reverb(input, combs, aps, damp = 0.3, fb = 0.82) {
 const s = SR / 44100;
 const rl = reverb(send, [1116, 1188, 1277, 1356].map((d) => Math.round(d * s)), [556, 441].map((d) => Math.round(d * s)));
 const rr = reverb(send, [1139, 1211, 1300, 1379].map((d) => Math.round(d * s)), [579, 464].map((d) => Math.round(d * s)));
-for (let i = 0; i < N; i++) { L[i] += rl[i] * 0.35; R[i] += rr[i] * 0.35; }
+for (let i = 0; i < N; i++) { L[i] += rl[i] * 0.3; R[i] += rr[i] * 0.3; }
 
-// ---------------- Normalisation douce + fondu final + écriture WAV
+// ---------------- Normalisation + écriture WAV
 let peak = 0;
 for (let i = 0; i < N; i++) peak = Math.max(peak, Math.abs(L[i]), Math.abs(R[i]));
-const g = 0.89 / peak;
+const g = 0.9 / peak;
 const buf = Buffer.alloc(44 + N * 4);
 buf.write('RIFF', 0); buf.writeUInt32LE(36 + N * 4, 4); buf.write('WAVE', 8);
 buf.write('fmt ', 12); buf.writeUInt32LE(16, 16); buf.writeUInt16LE(1, 20); buf.writeUInt16LE(2, 22);
 buf.writeUInt32LE(SR, 24); buf.writeUInt32LE(SR * 4, 28); buf.writeUInt16LE(4, 32); buf.writeUInt16LE(16, 34);
 buf.write('data', 36); buf.writeUInt32LE(N * 4, 40);
+const sat = (x) => Math.tanh(x * 1.2) / Math.tanh(1.2);
 for (let i = 0; i < N; i++) {
   const t = i / SR;
-  const fade = Math.min(1, t / 0.05, (DUR - t) / 0.8);
-  const tanh = (x) => Math.tanh(x * 1.1) / Math.tanh(1.1);
-  buf.writeInt16LE(Math.round(tanh(L[i] * g * fade) * 32767), 44 + i * 4);
-  buf.writeInt16LE(Math.round(tanh(R[i] * g * fade) * 32767), 46 + i * 4);
+  const fade = Math.min(1, t / 0.05, (DUR - t) / 0.5);
+  buf.writeInt16LE(Math.round(sat(L[i] * g * fade) * 32767), 44 + i * 4);
+  buf.writeInt16LE(Math.round(sat(R[i] * g * fade) * 32767), 46 + i * 4);
 }
 writeFileSync(join(root, 'public/cactus_audio.wav'), buf);
-console.log(`public/cactus_audio.wav — ${DUR}s, pic avant normalisation ${peak.toFixed(3)}`);
+console.log(`public/cactus_audio.wav — ${DUR}s, pic ${peak.toFixed(3)}`);
