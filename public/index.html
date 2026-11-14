@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Le cactus et le ballon</title>
+  <meta name="description" content="Une petite fable 3D : un cactus amoureux d'un ballon rouge." />
+  <meta name="theme-color" content="#1f1614" />
+  <style>
+    :root { --bg: #1f1614; --ink: #f6e7da; --accent: #e8584f; }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; background: var(--bg); color: var(--ink); overflow: hidden; }
+    body { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; display: grid; place-items: center; }
+    video { width: 100vw; height: 100vh; height: 100dvh; object-fit: contain; display: block; background: var(--bg); }
+    .sound {
+      position: fixed; right: max(16px, env(safe-area-inset-right)); bottom: max(16px, env(safe-area-inset-bottom));
+      display: inline-flex; align-items: center; gap: .5em; padding: .6em 1em; border-radius: 999px;
+      border: 1px solid rgba(246, 231, 218, .25); background: rgba(31, 22, 20, .55); color: var(--ink);
+      font-family: inherit; font-size: 14px; font-weight: 500; line-height: 1; letter-spacing: .02em; cursor: pointer; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+      opacity: .75; transition: opacity .2s, border-color .2s;
+    }
+    .sound:hover, .sound:focus-visible { opacity: 1; border-color: var(--accent); outline: none; }
+    .sound svg { width: 18px; height: 18px; }
+  </style>
+</head>
+<body>
+  <video id="film" autoplay muted loop playsinline preload="auto" aria-label="Le cactus et le ballon, court métrage d'animation">
+    <source media="(max-width: 768px)" src="cactus_mobile.mp4" type="video/mp4" />
+    <source src="cactus_desktop.mp4" type="video/mp4" />
+  </video>
+  <button class="sound" id="sound" type="button" aria-pressed="false">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M11 5 6 9H2v6h4l5 4V5z" /><path id="wave" d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14" style="display:none" /><path id="mute" d="m22 9-6 6M16 9l6 6" />
+    </svg>
+    <span id="label">Activer le son</span>
+  </button>
+  <script>
+    const v = document.getElementById('film');
+    const b = document.getElementById('sound');
+    const label = document.getElementById('label');
+    const wave = document.getElementById('wave');
+    const mute = document.getElementById('mute');
+    b.addEventListener('click', () => {
+      v.muted = !v.muted;
+      if (!v.muted && v.paused) v.play();
+      b.setAttribute('aria-pressed', String(!v.muted));
+      label.textContent = v.muted ? 'Activer le son' : 'Couper le son';
+      wave.style.display = v.muted ? 'none' : '';
+      mute.style.display = v.muted ? '' : 'none';
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,16 @@
+{
+  "fps": 24,
+  "duration": 576,
+  "shots": [0, 144, 288, 432],
+  "p1": { "stepStart": 52, "stepLand": 66, "freeze": 80, "trembleEnd": 100, "recoilStart": 100, "recoilLand": 112 },
+  "petals": [
+    { "spine": 2, "pick": 150, "plant": 168 },
+    { "spine": 0, "pick": 176, "plant": 194 },
+    { "spine": 1, "pick": 202, "plant": 220 },
+    { "spine": 3, "pick": 228, "plant": 246 },
+    { "spine": 4, "pick": 254, "plant": 272 },
+    { "spine": 5, "pick": 318, "plant": 340 }
+  ],
+  "hops": [ [360, 376], [380, 396], [400, 416] ],
+  "p4": { "armsOpen": 436, "contact": 470, "boing": 472, "boing2": 500 }
+}

@@ -1,0 +1,27 @@
+{
+  "name": "pare-fleur",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Le cactus et le ballon — court métrage 3D procédural (Remotion + Three.js)",
+  "scripts": {
+    "audio": "node scripts/make-audio.mjs",
+    "studio": "remotion studio",
+    "render:desktop": "remotion render CactusDesktop public/cactus_desktop.mp4 --gl=angle",
+    "render:mobile": "remotion render CactusMobile public/cactus_mobile.mp4 --gl=angle",
+    "render": "npm run audio && npm run render:desktop && npm run render:mobile"
+  },
+  "dependencies": {
+    "@react-three/fiber": "^9.8.2",
+    "@remotion/cli": "^4.0.543",
+    "@remotion/three": "^4.0.543",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "remotion": "^4.0.543",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.0",
+    "@types/three": "^0.187.0",
+    "typescript": "^7.0.2"
+  }
+}
