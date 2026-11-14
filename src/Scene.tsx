@@ -104,7 +104,7 @@ function cactusState(f: number) {
   let rotY = lerp(0.35, 0.08, seg(f, T.p1.recoilStart, T.p1.recoilLand + 6));
   if (f >= 144) rotY = 0;
   if (f >= 384) rotY = lerp(0.15, 0.62, seg(f, 450, 525)) + 0.12 * Math.sin(seg(f, 396, 430) * Math.PI);
-  if (f >= 552) rotY = lerp(0.62, 0.8, seg(f, 576, 592)) - 0.6 * seg(f, P4.lookCam, P4.lookCam + 12);
+  if (f >= 552) rotY = lerp(0.62, 0.8, seg(f, 576, 592)) - 0.64 * seg(f, P4.quiver, P4.wail + 2);
   let rotZ = 0;
   if (f >= T.p1.freeze && f < T.p1.trembleEnd + 4) rotZ += 0.022 * Math.sin(f * 2.7) * (1 - seg(f, T.p1.trembleEnd - 4, T.p1.trembleEnd + 4));
   if (f < 144) rotZ += -0.05 * seg(f, 20, 45) * (1 - seg(f, T.p1.freeze, T.p1.freeze + 3)) + 0.04 * seg(f, T.p1.recoilStart, T.p1.recoilLand) * (1 - seg(f, 125, 143));
@@ -129,10 +129,60 @@ function cactusState(f: number) {
       y += 0.13 * 4 * p * (1 - p);
       sq += -0.14 * Math.sin(p * Math.PI);
     } else sq += 0.15 * Math.exp(-(t - 12) / 3) * Math.cos((t - 12) * 0.95);
+    // lèvre qui tremble
+    if (f >= P4.quiver && f < P4.wail) rotZ += 0.012 * Math.sin(f * 3.3);
+    // gros sanglots : tout le corps se secoue
+    const wailK = seg(f, P4.wail, P4.wail + 4) * (1 - seg(f, P4.wailEnd - 6, P4.wailEnd + 6));
+    rotZ += 0.05 * Math.sin((f - P4.wail) * 0.33) * wailK;
+    sq += 0.04 * Math.abs(Math.sin((f - P4.wail) * 0.5)) * wailK;
+    // il se ramasse… et TOUTES les aiguilles jaillissent
+    if (f < P4.eject) sq += (0.17 * seg(f, P4.eject - 10, P4.eject - 1) + 0.015 * Math.sin(f * 4.1)) * (f >= P4.eject - 10 ? 1 : 0);
+    else sq += -0.24 * Math.exp(-(f - P4.eject) / 3.5) * Math.cos((f - P4.eject) * 0.9);
+    // reniflements à la fin
+    if (f >= P4.wailEnd) sq += 0.03 * Math.max(0, Math.sin((f - P4.wailEnd) * 0.4)) * Math.exp(-(f - P4.wailEnd) / 20);
   }
   // respiration
   sq += 0.012 * Math.sin(f * 0.21);
   return { x, y, sq, rotY, rotZ, rock };
+}
+
+// matrice monde du corps du cactus (avec squash) à une frame donnée
+function cactusMatrix(f: number) {
+  const c = cactusState(f);
+  return new THREE.Matrix4()
+    .makeTranslation(c.x, c.y, 0)
+    .multiply(new THREE.Matrix4().makeRotationY(c.rotY))
+    .multiply(new THREE.Matrix4().makeRotationZ(c.rotZ))
+    .multiply(new THREE.Matrix4().makeTranslation(0, 0.46, 0))
+    .multiply(new THREE.Matrix4().makeScale(1 + c.sq * 0.5, 1 - c.sq, 1 + c.sq * 0.5))
+    .multiply(new THREE.Matrix4().makeTranslation(0, -0.46, 0));
+}
+const hash = (j: number, k: number) => {
+  const x = Math.sin(j * 12.9898 + k * 78.233) * 43758.5453;
+  return x - Math.floor(x);
+};
+const SILL = { x0: -4.5, x1: 4.5, z0: -0.7, z1: 0.8 };
+// vol balistique d'une aiguille éjectée : elle se plante dans le rebord si elle y retombe
+function spineFlight(local: THREE.Matrix4, j: number, f: number) {
+  const M = cactusMatrix(T.p4.eject).multiply(local);
+  const p0 = V(), q0 = new THREE.Quaternion(), sc = V();
+  M.decompose(p0, q0, sc);
+  const len = 0.06 * sc.y;
+  const d = UP.clone().applyQuaternion(q0);
+  const v = d.multiplyScalar(0.85).add(V(hash(j, 1) - 0.5, 0.45 + hash(j, 2) * 0.5, hash(j, 3) - 0.5).multiplyScalar(0.7)).normalize().multiplyScalar(1.8 + 1.8 * hash(j, 4));
+  const g = 6.5;
+  const t = Math.max(0, (f - T.p4.eject) / 24);
+  const tHit = (v.y + Math.sqrt(v.y * v.y + 2 * g * Math.max(0.001, p0.y))) / g;
+  const hit = p0.clone().addScaledVector(V(v.x, 0, v.z), tHit).setY(0);
+  const onSill = hit.x > SILL.x0 && hit.x < SILL.x1 && hit.z > SILL.z0 && hit.z < SILL.z1;
+  const at = (tt: number) => p0.clone().addScaledVector(v, tt).add(V(0, -0.5 * g * tt * tt, 0));
+  const dirAt = (tt: number) => v.clone().add(V(0, -g * tt, 0)).normalize();
+  if (onSill && t >= tHit) {
+    const dh = dirAt(tHit);
+    return { pos: hit.addScaledVector(dh, -len * 0.2), quat: new THREE.Quaternion().setFromUnitVectors(UP, dh), len, landed: true, visible: true, scale: sc };
+  }
+  const pos = at(t);
+  return { pos, quat: new THREE.Quaternion().setFromUnitVectors(UP, dirAt(t)), len, landed: false, visible: pos.y > -2.5, scale: sc };
 }
 
 function balloonState(f: number, c: ReturnType<typeof cactusState>) {
@@ -454,6 +504,8 @@ export const Scene: React.FC = () => {
       bg: new THREE.MeshBasicMaterial({ map: makeBackground(), toneMapped: false }),
       heart: new THREE.MeshPhysicalMaterial({ color: '#ff5f8f', emissive: '#ff2f6a', emissiveIntensity: 0.35, roughness: 0.35, clearcoat: 1, transparent: true }),
       flash: new THREE.MeshBasicMaterial({ color: '#fff3e0', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }),
+      tear: new THREE.MeshPhysicalMaterial({ color: '#9fdcff', emissive: '#3c9cff', emissiveIntensity: 0.25, roughness: 0.04, clearcoat: 1, transparent: true, opacity: 0.85 }),
+      puddle: new THREE.MeshPhysicalMaterial({ color: '#a8e0ff', emissive: '#4aa8ff', emissiveIntensity: 0.15, roughness: 0.02, clearcoat: 1, transparent: true, opacity: 0.6, depthWrite: false }),
       shred: new THREE.MeshPhysicalMaterial({ color: '#d4111f', roughness: 0.3, clearcoat: 1, side: THREE.DoubleSide }),
       dust: new THREE.PointsMaterial({ map: dotTex(), color: '#ffe2a8', size: 0.022, transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true }),
     };
@@ -491,6 +543,7 @@ export const Scene: React.FC = () => {
         sphere: new THREE.SphereGeometry(1, 32, 20),
         heart: heartGeometry(),
         shred: new THREE.CircleGeometry(1, 6),
+        stroke: new THREE.CapsuleGeometry(0.0075, 0.04, 4, 8),
         cap: new THREE.SphereGeometry(1, 32, 12, 0, Math.PI * 2, 0, Math.PI / 2),
       },
       shreds: Array.from({ length: 18 }, () => {
@@ -516,6 +569,19 @@ export const Scene: React.FC = () => {
     assets.minor.forEach((mat, i) => m.setMatrixAt(i, mat));
     m.instanceMatrix.needsUpdate = true;
   }, [assets]);
+
+  const flyRef = React.useRef<THREE.InstancedMesh>(null);
+  useLayoutEffect(() => {
+    const m = flyRef.current;
+    if (!m) return;
+    const tmp = new THREE.Matrix4();
+    assets.minor.forEach((loc, i) => {
+      const fl = spineFlight(loc, i + 20, f);
+      tmp.compose(fl.pos, fl.quat, fl.visible ? fl.scale.clone().multiply(V(1.7, 1.15, 1.7)) : V(0.0001, 0.0001, 0.0001));
+      m.setMatrixAt(i, tmp);
+    });
+    m.instanceMatrix.needsUpdate = true;
+  });
 
   // ---------------- état de la frame
   const c = cactusState(f);
@@ -548,11 +614,13 @@ export const Scene: React.FC = () => {
     vfov = 26;
   } else {
     const k = seg(f, 552, 650);
-    const k2 = seg(f, 684, 712);
-    target = V(lerp(0.4, 0.45, k), 1.02, 0).lerp(V(c.x + 0.05, 1.08, 0), k2);
-    boxW = lerp(lerp(2.4, 2.15, k), 1.4, k2);
-    boxH = lerp(lerp(2.2, 2.05, k), 1.5, k2);
-    dir = V(lerp(0.08, 0.3, k), lerp(0.14, 0.2, k), 1).lerp(V(0.1, 0.14, 1), k2);
+    const k2 = seg(f, 684, 706);
+    const k3 = seg(f, P4.eject - 6, P4.eject + 6);
+    const k4 = seg(f, 790, 840);
+    target = V(lerp(0.4, 0.45, k), 1.02, 0).lerp(V(c.x + 0.05, 1.08, 0), k2).lerp(V(c.x + 0.1, 0.72, 0.05), k3).lerp(V(c.x + 0.05, 0.9, 0), k4);
+    boxW = lerp(lerp(lerp(lerp(2.4, 2.15, k), 1.4, k2), 3.0, k3), 1.65, k4);
+    boxH = lerp(lerp(lerp(lerp(2.2, 2.05, k), 1.5, k2), 2.3, k3), 1.95, k4);
+    dir = V(lerp(0.08, 0.3, k), lerp(0.14, 0.2, k), 1).lerp(V(0.1, 0.14, 1), k2).lerp(V(0.06, 0.36, 1), k3).lerp(V(0.05, 0.16, 1), k4);
     vfov = 30;
   }
   const tv = Math.tan(THREE.MathUtils.degToRad(vfov) / 2);
@@ -616,6 +684,11 @@ export const Scene: React.FC = () => {
       const droop = seg(f, 684, 698);
       tgtDir = tgtDir.clone().lerp(V(side * 0.55, -0.35, 0.45).normalize(), droop);
       stretch = lerp(stretch, 1, droop);
+      // il pleure à chaudes larmes : bras levés au ciel qui s'agitent
+      const flail = seg(f, P4.wail, P4.wail + 6) * (1 - seg(f, P4.wailEnd - 6, P4.wailEnd + 8));
+      tgtDir = tgtDir.clone().lerp(V(side * (0.45 + 0.18 * Math.sin(f * 1.3 + side * 2)), 0.9, 0.2 + 0.1 * Math.sin(f * 0.9)).normalize(), flail);
+      stretch = lerp(stretch, 1.15, flail);
+      w = Math.max(w, flail);
     }
     const dirN = restDir.normalize().lerp(tgtDir, w).normalize();
     const s = lerp(1, stretch, w);
@@ -633,30 +706,55 @@ export const Scene: React.FC = () => {
     lookW = ev ? V(c.x, c.y, 0).add(petalPose(ev.slot, Math.max(f, ev.pick)).pos.applyAxisAngle(UP, c.rotY)) : V(c.x, 1.0, 3);
     if (f >= T.dismay[0] && f < T.dismay[1]) lookW = V(c.x, 0.3, 2);
   } else if (f >= 100 && f < 144) lookW = V(c.x - 0.3, 0.6, 2);
-  if (f >= P4.pop) lookW = f >= P4.lookCam ? camPos.clone() : V(c.x + 0.9, 1.25, 0.4);
+  if (f >= P4.pop) lookW = f >= P4.lookCam ? camPos.clone() : f >= P4.lookDown ? V(c.x + 0.15, 0.4, 1.2) : V(c.x + 0.9, 1.25, 0.4);
   const lookL = toLocal(lookW);
   const blinkFrames = [30, 128, 199, 310, 392, 446, 530, ...P4.blink];
   const blink = blinkFrames.some((bf) => f >= bf && f < bf + 3) ? 0.12 : 1;
-  const shock = f >= P4.pop && f < P4.lookCam - 2;
+  const shock = f >= P4.pop && f < P4.lookDown;
+  const quiver = f >= P4.lookDown && f < P4.wail;
+  const wailing = f >= P4.wail && f < P4.wailEnd;
+  const sniff = f >= P4.wailEnd;
+  const teary = quiver || sniff;
   const dismay = f >= T.dismay[0] + 3 && f < T.dismay[1];
   const scared = (f >= T.p1.freeze && f < T.p1.recoilLand) || shock ? 1 : 0;
   const happy = f >= P4.boing + 4 && f < P4.pop;
-  const eyeScale = shock ? 1.42 : scared ? 1.25 : f >= 556 && !happy ? 1.12 : 1;
-  const mouth = scared ? 'o' : dismay ? 'frown' : happy ? 'big' : 'smile';
+  const eyeScale = shock ? 1.42 : teary ? 1.34 : scared ? 1.25 : f >= 556 && !happy ? 1.12 : 1;
+  const mouth = wailing ? 'wail' : scared ? 'o' : dismay || teary ? 'frown' : happy ? 'big' : 'smile';
 
   const eye = (pos: THREE.Vector3) => {
     const fwd = V(pos.x, 0, pos.z).normalize();
     const look = lookL.clone().sub(pos).normalize();
     const pdir = fwd.clone().multiplyScalar(1.4).add(look).normalize();
     const pr = 0.058 * eyeScale;
+    if (wailing) {
+      // yeux plissés « > < »
+      const side = pos.x < 0 ? 1 : -1;
+      const strokes = [1, -1].map((s2) => {
+        const vx = -side * 0.04, vy = s2 * 0.026;
+        const tip = V(side * 0.02, 0, 0);
+        const ctr = tip.clone().add(V(vx / 2, vy / 2, 0));
+        return { ctr, rot: Math.atan2(-vx, vy) };
+      });
+      return (
+        <group position={pos.clone().addScaledVector(fwd, 0.012)} quaternion={basisQuat(UP, fwd)}>
+          {strokes.map((st, i) => (
+            <mesh key={i} geometry={assets.geo.stroke} material={assets.mats.lid} position={st.ctr} rotation={[0, 0, st.rot]} />
+          ))}
+        </group>
+      );
+    }
     return (
       <group>
+        {teary && (
+          <mesh geometry={assets.geo.sphere} material={assets.mats.tear} position={pos.clone().addScaledVector(fwd, pr * 0.32).add(V(0, -pr * 0.55, 0))} scale={[pr * 0.92, pr * 0.42 * (1 + 0.08 * Math.sin(f * 0.9)), pr * 0.62]} />
+        )}
         {!happy ? (
           <>
             <mesh geometry={assets.geo.sphere} material={assets.mats.eyeW} position={pos} scale={[pr, pr * blink * 1.12, pr * 0.75]} castShadow />
             {blink > 0.5 && (
               <>
-                <mesh geometry={assets.geo.sphere} material={assets.mats.pupil} position={pos.clone().addScaledVector(pdir, pr * 0.62)} scale={pr * (shock ? 0.3 : scared ? 0.42 : 0.55)} />
+                <mesh geometry={assets.geo.sphere} material={assets.mats.pupil} position={pos.clone().addScaledVector(pdir, pr * 0.62)} scale={pr * (shock ? 0.3 : teary ? 0.7 : scared ? 0.42 : 0.55)} />
+                {teary && <mesh geometry={assets.geo.sphere} material={assets.mats.glint} position={pos.clone().addScaledVector(pdir, pr * 0.66).addScaledVector(fwd, pr * 0.55).add(V(-0.012, -0.01, 0))} scale={0.006} />}
                 <mesh geometry={assets.geo.sphere} material={assets.mats.glint} position={pos.clone().addScaledVector(pdir, pr * 0.62).addScaledVector(fwd, pr * 0.5).add(V(0.012, 0.014, 0))} scale={0.009} />
               </>
             )}
@@ -671,7 +769,7 @@ export const Scene: React.FC = () => {
     );
   };
   const mouthPos = surf(0, 1.095).add(V(0, 0, 0.004));
-  const blushOp = happy || f >= P4.lookCam ? 0.95 : f >= 552 ? 0.8 : 0.65;
+  const blushOp = happy || f >= P4.pop + 40 ? 0.95 : f >= 552 ? 0.8 : 0.65;
 
   // ---------------- ficelle du ballon
   const knotOf = (bs: { pos: THREE.Vector3; tilt: number }) => bs.pos.clone().add(V(0, -0.38 * 1.18 - 0.01, 0).applyAxisAngle(V(0, 0, 1), bs.tilt));
@@ -755,8 +853,8 @@ export const Scene: React.FC = () => {
           <group position={[0, 0.46, 0]} scale={bodyScale}>
             <group position={[0, -0.46, 0]}>
               <mesh geometry={assets.geo.body} material={assets.mats.cactus} castShadow receiveShadow />
-              <instancedMesh ref={minorRef} args={[assets.geo.minorSpine, assets.mats.spine, assets.minor.length]} castShadow />
-              {mainSpines.map((s, i) => (
+              <instancedMesh ref={minorRef} args={[assets.geo.minorSpine, assets.mats.spine, assets.minor.length]} castShadow visible={f < P4.eject} />
+              {f < P4.eject && mainSpines.map((s, i) => (
                 <mesh key={i} geometry={assets.geo.mainSpine} material={assets.mats.spine} position={s.base.clone().addScaledVector(s.n, MAIN_LEN / 2)} quaternion={new THREE.Quaternion().setFromUnitVectors(UP, s.n)} castShadow />
               ))}
               {/* visage */}
@@ -767,8 +865,15 @@ export const Scene: React.FC = () => {
                   <torusGeometry args={[shock ? 0.024 : 0.017, 0.007, 10, 24]} />
                   <primitive object={assets.mats.lid} attach="material" />
                 </mesh>
+              ) : mouth === 'wail' ? (
+                <group position={mouthPos.clone().add(V(0, -0.022, 0.006))}>
+                  <mesh geometry={assets.geo.sphere} material={assets.mats.lid} scale={[0.05, 0.036 + 0.01 * Math.abs(Math.sin((f - P4.wail) * 0.5)), 0.018]} />
+                  <mesh geometry={assets.geo.sphere} position={[0, -0.02, 0.006]} scale={[0.026, 0.012, 0.012]}>
+                    <meshStandardMaterial color="#e86a7a" roughness={0.5} />
+                  </mesh>
+                </group>
               ) : mouth === 'frown' ? (
-                <mesh position={mouthPos.clone().add(V(0, -0.012, 0))} rotation={[-0.1, 0, 0]}>
+                <mesh position={mouthPos.clone().add(V(0, -0.012, 0))} rotation={[-0.1, 0, teary ? 0.12 * Math.sin(f * 2.6) : 0]}>
                   <torusGeometry args={[0.022, 0.0065, 10, 24, Math.PI]} />
                   <primitive object={assets.mats.lid} attach="material" />
                 </mesh>
@@ -786,7 +891,7 @@ export const Scene: React.FC = () => {
               {/* coeur de la fleur */}
               <mesh geometry={assets.geo.sphere} material={assets.mats.center} position={FLOWER_C.clone().add(V(0, 0.012, 0))} scale={[0.055, 0.032, 0.055]} castShadow />
               {/* pétales */}
-              {SLOT_ANG.map((_, slot) => {
+              {f < P4.eject && SLOT_ANG.map((_, slot) => {
                 const p = petalPose(slot, f);
                 return (
                   <group key={slot} position={p.pos} quaternion={p.quat}>
@@ -857,6 +962,76 @@ export const Scene: React.FC = () => {
               </mesh>
             </group>
           );
+        })()}
+
+      {/* ------------- toutes les aiguilles jaillissent et se plantent dans le rebord */}
+      {f >= P4.eject && (
+        <>
+          <instancedMesh ref={flyRef} args={[assets.geo.minorSpine, assets.mats.spine, assets.minor.length]} castShadow />
+          {mainSpines.map((sp, i) => {
+            const loc = new THREE.Matrix4().compose(sp.base.clone().addScaledVector(sp.n, MAIN_LEN / 2), new THREE.Quaternion().setFromUnitVectors(UP, sp.n), V(1, MAIN_LEN / 0.06, 1));
+            const fl = spineFlight(loc, i, f);
+            if (!fl.visible) return null;
+            return <mesh key={i} geometry={assets.geo.mainSpine} material={assets.mats.spine} position={fl.pos} quaternion={fl.quat} castShadow />;
+          })}
+          {/* les petits coussins-pétales s'envolent puis retombent en voletant */}
+          {EVENTS.map((ev, i) => {
+            const sp = mainSpines[ev.spine];
+            const loc = new THREE.Matrix4().compose(sp.base.clone().addScaledVector(sp.n, MAIN_LEN / 2), new THREE.Quaternion().setFromUnitVectors(UP, sp.n), V(1, MAIN_LEN / 0.06, 1));
+            const tSep = P4.eject + 3;
+            const a = spineFlight(loc, ev.spine, Math.min(f, tSep));
+            const tipOff = UP.clone().applyQuaternion(a.quat).multiplyScalar(MAIN_LEN * 0.45);
+            const p0 = a.pos.clone().add(tipOff);
+            const t = Math.max(0, (f - tSep) / 24);
+            const fall = 0.32;
+            const yLand = 0.012;
+            const tLand = (p0.y - yLand) / fall;
+            const tt = Math.min(t, tLand);
+            const pos = V(p0.x + 0.12 * Math.sin(tt * 3 + i) + tipOff.x * 3 * (1 - Math.exp(-tt * 2)), Math.max(yLand, p0.y - fall * tt + 0.05 * Math.sin(tt * 5 + i)), p0.z + 0.08 * Math.cos(tt * 2.5 + i) + tipOff.z * 3 * (1 - Math.exp(-tt * 2)));
+            const landed = t >= tLand;
+            const rot: [number, number, number] = landed ? [0, i, 0] : [Math.sin(tt * 4 + i) * 1.2, tt * 3 + i, Math.cos(tt * 3.3 + i) * 0.9];
+            return (
+              <group key={i} position={pos} rotation={rot}>
+                <mesh geometry={assets.geo.petal} material={assets.mats.petal} scale={[0.05, 0.04, 0.05]} position={[0, 0.03, 0]} castShadow />
+              </group>
+            );
+          })}
+        </>
+      )}
+
+      {/* ------------- larmes en fontaine + flaques */}
+      {f >= P4.wail &&
+        (() => {
+          const out: React.ReactNode[] = [];
+          const g = 5.5;
+          const dropPos = (spawn: number, side: number, age: number) => {
+            const cs = cactusState(spawn);
+            const M = cactusMatrix(spawn);
+            const eye = surf(side * 0.33, 1.2).add(V(side * 0.05, -0.035, 0.01)).applyMatrix4(M);
+            const sp = 1.25 + 0.3 * Math.sin(spawn * 1.7 + side);
+            const v = V(side * 0.95, 0.75 + 0.15 * Math.sin(spawn * 0.9), 0.5).normalize().multiplyScalar(sp).applyAxisAngle(UP, cs.rotY);
+            const t = age / 24;
+            return eye.addScaledVector(v, t).add(V(0, -0.5 * g * t * t, 0));
+          };
+          for (const side of [-1, 1]) {
+            for (let age = 0; age < 22; age++) {
+              const spawn = f - age;
+              if (spawn < P4.wail || spawn >= P4.wailEnd - 4) continue;
+              const p = dropPos(spawn, side, age);
+              if (p.y < 0.01) continue;
+              const r = 0.016 + 0.007 * hash(spawn, side + 3);
+              out.push(<mesh key={`${side}-${age}`} geometry={assets.geo.sphere} material={assets.mats.tear} position={p} scale={[r, r * 1.35, r]} />);
+            }
+            // flaque là où retombe le jet
+            let land = dropPos(P4.wail + 20, side, 0);
+            for (let a = 1; a < 40; a++) {
+              const pp = dropPos(P4.wail + 20, side, a);
+              if (pp.y < 0.004) { land = pp; break; }
+            }
+            const pr = 0.17 * seg(f, P4.wail + 10, P4.wailEnd + 10);
+            if (pr > 0.005) out.push(<mesh key={`pud${side}`} geometry={assets.geo.sphere} material={assets.mats.puddle} position={[land.x, 0.001, land.z]} scale={[pr, 0.004, pr * 0.8]} />);
+          }
+          return out;
         })()}
 
       {/* ------------- ballon */}

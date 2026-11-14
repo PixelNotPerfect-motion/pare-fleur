@@ -287,6 +287,53 @@ T.p4.blink.forEach((bf, k) => soft(fsec(bf), 79 - k * 3, 0.15, 0.04, 0, false));
 soft(fsec(T.p4.oups - 2), 64, 0.35, 0.09, 0, false);
 soft(fsec(T.p4.oups + 7), 60, 0.9, 0.09, 0, false);
 
+// --- Pleurs de dessin animé : « ouiiinnn » (dent de scie filtrée par deux formants de voyelle)
+function wailCry(t, dur, f0a, f0b, vel = 0.12) {
+  const start = Math.floor(t * SR);
+  const n = Math.floor(dur * SR);
+  let ph = 0;
+  const bp = (fc, q) => ({ fc, q, y1: 0, y2: 0, x1: 0, x2: 0 });
+  const F = [bp(820, 6), bp(1250, 7), bp(2600, 9)];
+  for (let k = 0; k < n; k++) {
+    const p = k / n;
+    const tt = k / SR;
+    const f0 = (f0a + (f0b - f0a) * p) * (1 + 0.035 * Math.sin(2 * Math.PI * 6.5 * tt));
+    ph = (ph + f0 / SR) % 1;
+    const x = (2 * ph - 1) * 0.6;
+    let y = 0;
+    F.forEach((fl, i) => {
+      // biquad passe-bande (RBJ)
+      const w0 = (2 * Math.PI * fl.fc) / SR, al = Math.sin(w0) / (2 * fl.q);
+      const b0 = al, b2 = -al, a0 = 1 + al, a1 = -2 * Math.cos(w0), a2 = 1 - al;
+      const out = (b0 * x + b2 * fl.x2 - a1 * fl.y1 - a2 * fl.y2) / a0;
+      fl.x2 = fl.x1; fl.x1 = x; fl.y2 = fl.y1; fl.y1 = out;
+      y += out * [1, 0.7, 0.25][i];
+    });
+    const env = Math.min(1, tt / 0.08) * Math.min(1, (dur - tt) / 0.25) * (0.85 + 0.15 * Math.sin(2 * Math.PI * 3 * tt));
+    add(start + k, y * env * vel * 4, 0, 0.35);
+  }
+}
+const P = T.p4;
+// lèvre qui tremble : petit gémissement
+wah(fsec(P.quiver), 74, 76, 0.5, 0.035);
+wah(fsec(P.quiver + 8), 75, 73, 0.4, 0.03);
+// gros sanglots
+wailCry(fsec(P.wail), 1.5, 560, 470, 0.13);
+wailCry(fsec(P.wail + 40), 1.2, 600, 500, 0.12);
+wailCry(fsec(P.wail + 72), 0.9, 540, 430, 0.1);
+// hoquets entre les pleurs
+[P.wail + 36, P.wail + 68, P.wailEnd + 2, P.wailEnd + 14].forEach((fr, k) => wah(fsec(fr), 70 - k, 66 - k, 0.12, 0.06));
+// éjection des aiguilles : grand « tchouf » puis une pluie de « tic » qui se plantent dans le bois
+whoosh(P.eject - 1, 0.18, 0.45);
+pop(P.eject, 0.22, 0.6);
+for (let k = 0; k < 46; k++) tick(P.eject + 6 + Math.floor((rnd() * 0.5 + 0.5) ** 1.6 * 24), 0.07 + 0.05 * (rnd() * 0.5 + 0.5));
+// gouttes de larmes qui tombent
+for (let fr = P.wail + 8; fr < P.wailEnd + 6; fr += 3 + Math.floor((rnd() * 0.5 + 0.5) * 3)) {
+  soft(fsec(fr), 86 + Math.floor((rnd() * 0.5 + 0.5) * 6), 0.06, 0.012, rnd() * 0.6, false);
+}
+// petite coda triste à la guitare (ré mineur), en pointillés
+[[P.wailEnd + 10, 50], [P.wailEnd + 22, 57], [P.wailEnd + 34, 53], [P.wailEnd + 50, 52], [P.wailEnd + 62, 50]].forEach(([fr, m]) => pluck(fsec(fr), m, 0.16, -0.1, 2.6, false));
+
 // ---------------- Réverbe (Freeverb simplifiée)
 function reverb(input, combs, aps, damp = 0.35, fb = 0.8) {
   const out = new Float32Array(N);

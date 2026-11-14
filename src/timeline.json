@@ -1,21 +1,130 @@
 {
   "fps": 24,
-  "duration": 720,
-  "shots": [0, 144, 384, 552],
-  "p1": { "stepStart": 52, "stepLand": 66, "freeze": 80, "trembleEnd": 100, "recoilStart": 100, "recoilLand": 112 },
-  "petals": [
-    { "spine": 2, "slot": 2, "arm": 1, "pick": 152, "plant": 177, "word": "Il m'aime… un peu" },
-    { "spine": 0, "slot": 3, "arm": -1, "pick": 180, "plant": 205, "word": "beaucoup" },
-    { "spine": 1, "slot": 1, "arm": 1, "pick": 208, "plant": 233, "word": "passionnément" },
-    { "spine": 3, "slot": 4, "arm": -1, "pick": 236, "plant": 261, "word": "à la folie" },
-    { "spine": 4, "slot": 0, "arm": 1, "pick": 264, "plant": 289, "word": "pas du tout" },
-    { "spine": 5, "slot": 5, "arm": -1, "pick": 296, "plant": 319, "word": "un peu" },
-    { "spine": 6, "slot": 8, "arm": 1, "pick": 322, "plant": 345, "word": "beaucoup" },
-    { "spine": 7, "slot": 6, "arm": -1, "pick": 348, "plant": 371, "word": "passionnément" },
-    { "spine": 8, "slot": 7, "arm": 1, "pick": 398, "plant": 425, "word": "à la folie !" }
+  "duration": 864,
+  "shots": [
+    0,
+    144,
+    384,
+    552
   ],
-  "dismay": [268, 294],
+  "p1": {
+    "stepStart": 52,
+    "stepLand": 66,
+    "freeze": 80,
+    "trembleEnd": 100,
+    "recoilStart": 100,
+    "recoilLand": 112
+  },
+  "petals": [
+    {
+      "spine": 2,
+      "slot": 2,
+      "arm": 1,
+      "pick": 152,
+      "plant": 177,
+      "word": "Il m'aime… un peu"
+    },
+    {
+      "spine": 0,
+      "slot": 3,
+      "arm": -1,
+      "pick": 180,
+      "plant": 205,
+      "word": "beaucoup"
+    },
+    {
+      "spine": 1,
+      "slot": 1,
+      "arm": 1,
+      "pick": 208,
+      "plant": 233,
+      "word": "passionnément"
+    },
+    {
+      "spine": 3,
+      "slot": 4,
+      "arm": -1,
+      "pick": 236,
+      "plant": 261,
+      "word": "à la folie"
+    },
+    {
+      "spine": 4,
+      "slot": 0,
+      "arm": 1,
+      "pick": 264,
+      "plant": 289,
+      "word": "pas du tout"
+    },
+    {
+      "spine": 5,
+      "slot": 5,
+      "arm": -1,
+      "pick": 296,
+      "plant": 319,
+      "word": "un peu"
+    },
+    {
+      "spine": 6,
+      "slot": 8,
+      "arm": 1,
+      "pick": 322,
+      "plant": 345,
+      "word": "beaucoup"
+    },
+    {
+      "spine": 7,
+      "slot": 6,
+      "arm": -1,
+      "pick": 348,
+      "plant": 371,
+      "word": "passionnément"
+    },
+    {
+      "spine": 8,
+      "slot": 7,
+      "arm": 1,
+      "pick": 398,
+      "plant": 425,
+      "word": "à la folie !"
+    }
+  ],
+  "dismay": [
+    268,
+    294
+  ],
   "hearts": 425,
-  "hops": [ [462, 478], [484, 500], [506, 522] ],
-  "p4": { "armsOpen": 556, "contact": 590, "boing": 592, "boing2": 618, "squeeze": 638, "pop": 652, "blink": [676, 682], "lookCam": 690, "oups": 698 }
+  "hops": [
+    [
+      462,
+      478
+    ],
+    [
+      484,
+      500
+    ],
+    [
+      506,
+      522
+    ]
+  ],
+  "p4": {
+    "armsOpen": 556,
+    "contact": 590,
+    "boing": 592,
+    "boing2": 618,
+    "squeeze": 638,
+    "pop": 652,
+    "blink": [
+      684,
+      690
+    ],
+    "lookCam": 812,
+    "oups": 822,
+    "lookDown": 694,
+    "quiver": 698,
+    "wail": 712,
+    "eject": 728,
+    "wailEnd": 806
+  }
 }
