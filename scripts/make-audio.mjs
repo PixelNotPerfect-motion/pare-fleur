@@ -1,4 +1,4 @@
-// Synthèse offline 100 % code : berceuse douce (guitare nylon + nappe + mélodie feutrée)
+// Synthèse offline 100 % code : berceuse au piano feutré + nappe douce
 // et bruitages synchronisés aux frames. Sortie : public/cactus_audio.wav (48 kHz, stéréo, 16 bits).
 import { writeFileSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -90,45 +90,87 @@ function soft(t, midi, dur, vel = 0.09, pan = 0.1, gated = true) {
   }
 }
 
-// ---------------- Partition : 4/4 à 80 BPM, mesure = 3 s, fa majeur, registre médium
-const bar = 3;
-const eighth = bar / 8;
-// [basse, accord pour l'arpège]
-const prog = [
-  [41, [53, 57, 60, 64]], // Fmaj7
-  [45, [52, 57, 60, 64]], // Am7
-  [46, [53, 58, 62, 65]], // Bbmaj7
-  [48, [52, 55, 60, 64]], // C
-  [41, [53, 57, 60, 64]], // Fmaj7
-  [38, [53, 57, 60, 62]], // Dm7
-  [43, [53, 55, 58, 62]], // Gm7
-  [48, [52, 55, 58, 64]], // C7
-  [46, [53, 58, 62, 65]], // Bbmaj7 (plan 4, câlin)
-  [48, [53, 55, 60, 65]], // Csus4 ... coupé par le POP
+// --- Piano feutré : partiels doux, marteau étouffé, légère désaccordage, décroissance longue
+function piano(t, midi, vel = 0.1, pan = 0, len = 5, gated = true) {
+  const f = mtof(midi);
+  const start = Math.floor(t * SR);
+  const n = Math.floor(len * SR);
+  // plus la note est aiguë, plus elle est discrète et courte
+  const hi = Math.max(0, (midi - 60) / 24);
+  const v = vel * (1 - 0.35 * hi);
+  const parts = [
+    [1, 1, 3.2], [1.0015, 0.5, 3.0], [2.001, 0.22 * (1 - hi * 0.6), 1.4], [3.003, 0.06, 0.7], [4.006, 0.025, 0.4],
+  ];
+  let lp = 0;
+  for (let k = 0; k < n; k++) {
+    const i = start + k;
+    if (gated && !musicGate(i / SR)) break;
+    const tt = k / SR;
+    const att = Math.min(1, tt / 0.012);
+    const rel = k > n - 6000 ? (n - k) / 6000 : 1;
+    let s = 0;
+    for (const [m, a, tau] of parts) s += a * Math.sin(2 * Math.PI * f * m * tt) * Math.exp(-tt / (tau * (1 - hi * 0.4)));
+    // feutre : petit bruit sourd au début
+    lp += ((k < 400 ? rnd() * Math.exp(-k / 120) : 0) - lp) * 0.08;
+    add(i, (s * att * rel + lp * 0.6) * v, pan, 0.55);
+  }
+}
+// --- Nappe très douce (sinus purs, attaque et extinction lentes)
+function warmPad(t, notes, len, vel = 0.018) {
+  const start = Math.floor(t * SR);
+  const n = Math.floor(len * SR);
+  for (let k = 0; k < n; k++) {
+    const i = start + k;
+    if (!musicGate(i / SR)) break;
+    const tt = k / SR;
+    const env = Math.min(1, tt / 2.0) * Math.min(1, (len - tt) / 1.8);
+    let s = 0;
+    for (const m of notes) {
+      const f = mtof(m);
+      s += Math.sin(2 * Math.PI * f * 0.999 * tt) + Math.sin(2 * Math.PI * f * 1.001 * tt + 2);
+    }
+    add(i, (s / notes.length) * vel * env, 0, 0.6);
+  }
+}
+
+// ---------------- Partition : berceuse lente et libre (≈ 60 BPM), fa majeur, accords ouverts
+// chaque accord dure 4 s, joué « roulé » de bas en haut, rien de répétitif ni d'aigu
+const chordsP = [
+  // [début (s), basse, voix (médium)]
+  [0.2, 41, [57, 60, 64]], // Fmaj7
+  [4.2, 40, [55, 60, 64]], // C/E
+  [8.2, 38, [53, 57, 60, 64]], // Dm9
+  [12.2, 46, [53, 57, 62]], // Bbmaj7
+  [16.2, 41, [57, 60, 64]], // Fmaj7
+  [20.2, 45, [52, 57, 60]], // Am7
+  [23.2, 46, [53, 57, 62, 65]], // Bbmaj7 (le câlin)
+  [26.0, 48, [55, 60, 65]], // Csus4 … coupé par le pop
 ];
-prog.forEach(([b, ch], i) => {
-  const t0 = i * bar + 0.05;
-  pluck(t0, b, 0.26, -0.2, 3.2);
-  pad(t0, ch.slice(0, 3).map((m) => m - 12 + 12), bar + 0.4, i >= 8 ? 0.035 : 0.025);
-  // arpège en picking lent : 6 notes par mesure, rien d'aigu
-  const pattern = [0, 2, 1, 3, 2, 1];
-  pattern.forEach((p, k) => {
-    const t = t0 + (k === 0 ? 1 : k + 1.5) * eighth;
-    pluck(t, ch[p], 0.12 + (k % 2 ? 0 : 0.03), 0.25 - (k % 3) * 0.15, 2.4);
-  });
+chordsP.forEach(([t, b, v]) => {
+  piano(t, b, 0.13, -0.25, 6);
+  piano(t + 0.02, b + 12, 0.05, -0.2, 5);
+  v.forEach((m, k) => piano(t + 0.18 + k * 0.16, m, 0.065, -0.1 + k * 0.12, 5));
+  warmPad(t, [b + 12, ...v.slice(0, 2)], 4.6, 0.014);
 });
-// mélodie : entre au plan 2, phrases simples et posées (do4-ré5)
-const mel = [
-  // [temps (s), midi, durée]
-  [6.1, 69, 1.4], [7.5, 67, 0.7], [8.2, 65, 1.6],
-  [9.1, 64, 0.7], [9.8, 65, 0.7], [10.5, 67, 1.6],
-  [12.1, 69, 1.4], [13.5, 72, 0.7], [14.2, 70, 1.8],
-  [15.1, 69, 0.7], [15.8, 67, 0.7], [16.5, 65, 1.6],
-  [18.1, 62, 1.2], [19.4, 65, 0.7], [20.1, 67, 1.8],
-  [21.1, 64, 0.7], [21.8, 67, 0.7], [22.5, 72, 1.3],
-  [24.05, 74, 1.4], [25.4, 72, 0.7], [26.1, 70, 0.9], [26.9, 69, 1.5],
+// mélodie : quelques notes longues, comme une phrase chantée à mi-voix
+const melP = [
+  [2.2, 69], [3.4, 67],
+  [6.2, 64], [7.4, 65],
+  [10.2, 69], [11.0, 72], [12.6, 70],
+  [14.6, 69], [15.4, 65],
+  [18.2, 64], [19.2, 67], [20.6, 69],
+  [22.0, 72], [24.0, 74], [25.2, 72], [26.4, 69],
 ];
-for (const [t, m, d] of mel) soft(t, m, d, 0.085);
+melP.forEach(([t, m]) => piano(t, m, 0.075, 0.2, 4));
+// reprise tendre et apaisée à la toute fin (« That's life »)
+const E = T.p4.wailEnd / T.fps;
+[[E + 0.6, 41, [57, 60, 64]], [E + 2.0, 46, [57, 62, 65]]].forEach(([t, b, v]) => {
+  piano(t, b, 0.12, -0.25, 4.5, false);
+  v.forEach((m, k) => piano(t + 0.2 + k * 0.18, m, 0.06, -0.1 + k * 0.12, 4, false));
+});
+piano(E + 1.2, 69, 0.07, 0.2, 3, false);
+piano(E + 2.5, 67, 0.06, 0.2, 3, false);
+piano(E + 3.4, 65, 0.065, 0.2, 3, false);
 
 // ---------------- Bruitages
 // Brise
@@ -268,7 +310,7 @@ T.petals.forEach((p, i) => {
 // « pas du tout » : petit wouh déçu
 wah(fsec(T.dismay[0] + 4), 62, 57, 0.7, 0.07);
 // « à la folie ! » : glissando de guitare qui monte + coeurs
-[60, 64, 67, 72, 76].forEach((m, k) => pluck(fsec(T.hearts) + k * 0.06, m, 0.1, -0.3 + k * 0.15, 2.0));
+[60, 64, 67, 72].forEach((m, k) => piano(fsec(T.hearts) + k * 0.09, m, 0.05, -0.3 + k * 0.15, 3));
 // Sautillements
 T.hops.forEach(([a, b]) => { whoosh(a, 0.045); thud(b, 0.24); });
 // Plan 4 : câlin, boing, serrage, POP
@@ -282,10 +324,9 @@ bigPop(T.p4.pop);
 [6, 9, 11, 14, 17].forEach((d, k) => tick(T.p4.pop + d, 0.06 + 0.02 * (k % 2)));
 pop(T.p4.pop + 16, 0.14, 0.7);
 // clignements d'yeux : deux minuscules notes
-T.p4.blink.forEach((bf, k) => soft(fsec(bf), 79 - k * 3, 0.15, 0.04, 0, false));
+
 // « oups » : deux notes descendantes, un peu penaudes
-soft(fsec(T.p4.oups - 2), 64, 0.35, 0.09, 0, false);
-soft(fsec(T.p4.oups + 7), 60, 0.9, 0.09, 0, false);
+
 
 // --- Pleurs de dessin animé : « ouiiinnn » (dent de scie filtrée par deux formants de voyelle)
 function wailCry(t, dur, f0a, f0b, vel = 0.12) {
@@ -329,10 +370,8 @@ pop(P.eject, 0.22, 0.6);
 for (let k = 0; k < 46; k++) tick(P.eject + 6 + Math.floor((rnd() * 0.5 + 0.5) ** 1.6 * 24), 0.07 + 0.05 * (rnd() * 0.5 + 0.5));
 // gouttes de larmes qui tombent
 for (let fr = P.wail + 8; fr < P.wailEnd + 6; fr += 3 + Math.floor((rnd() * 0.5 + 0.5) * 3)) {
-  soft(fsec(fr), 86 + Math.floor((rnd() * 0.5 + 0.5) * 6), 0.06, 0.012, rnd() * 0.6, false);
+  soft(fsec(fr), 76 + Math.floor((rnd() * 0.5 + 0.5) * 5), 0.05, 0.008, rnd() * 0.6, false);
 }
-// petite coda triste à la guitare (ré mineur), en pointillés
-[[P.wailEnd + 10, 50], [P.wailEnd + 22, 57], [P.wailEnd + 34, 53], [P.wailEnd + 50, 52], [P.wailEnd + 62, 50]].forEach(([fr, m]) => pluck(fsec(fr), m, 0.16, -0.1, 2.6, false));
 
 // ---------------- Réverbe (Freeverb simplifiée)
 function reverb(input, combs, aps, damp = 0.35, fb = 0.8) {
